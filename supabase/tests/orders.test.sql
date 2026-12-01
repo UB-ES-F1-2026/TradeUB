@@ -158,7 +158,7 @@ declare
     v_user uuid := pg_temp.new_user(1000);
     v_asset bigint := pg_temp.asset('TST25');
 begin
-    perform pg_temp.throws(format('select public.buy_asset(%L, %s, 1.5)', v_user, v_asset), '22023', 'compra d''1,5 unitats: 22023');
+    perform pg_temp.throws(format('select public.buy_asset(%L, %s, 1.123456789)', v_user, v_asset), '22023', 'compra amb 9 decimals: 22023');
     perform pg_temp.throws(format('select public.buy_asset(%L, %s, 0)', v_user, v_asset), '22023', 'compra de 0 unitats: 22023');
     perform pg_temp.throws(format('select public.buy_asset(%L, %s, -1)', v_user, v_asset), '22023', 'compra d''unitats negatives: 22023');
     perform pg_temp.throws(format('select public.buy_asset(%L, %s, null)', v_user, v_asset), '22023', 'compra sense unitats: 22023');
@@ -238,7 +238,7 @@ begin
         format('select public.sell_asset(%L, %s, 1)', v_user, pg_temp.asset('TST150')),
         'P0005', 'vendre un actiu sense posició: P0005'
     );
-    perform pg_temp.throws(format('select public.sell_asset(%L, %s, 1.5)', v_user, v_asset), '22023', 'venda d''1,5 unitats: 22023');
+    perform pg_temp.throws(format('select public.sell_asset(%L, %s, 1.123456789)', v_user, v_asset), '22023', 'venda amb 9 decimals: 22023');
     perform pg_temp.throws(format('select public.sell_asset(%L, %s, 0)', v_user, v_asset), '22023', 'venda de 0 unitats: 22023');
     perform pg_temp.throws(format('select public.sell_asset(%L, -1, 1)', v_user), 'P0004', 'venda d''un actiu que no existeix: P0004');
 end $$;
