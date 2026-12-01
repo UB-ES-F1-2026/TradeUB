@@ -8,8 +8,8 @@ export const ASSETS_LOAD_ERROR = "No s'ha pogut carregar el catàleg d'actius. T
 // Text literal del criteri d'acceptació de la US5.1
 export const NO_ASSETS_FOUND = "No s'han trobat actius"
 
-// El backend desa el tipus com a 'accio' o 'etf'; el text visible el posa el frontend
-const ASSET_TYPE_LABELS = { accio: 'Acció', etf: 'ETF' }
+// El backend desa el tipus com a 'accio', 'etf' o 'cripto' (US5.7); el text visible el posa el frontend
+const ASSET_TYPE_LABELS = { accio: 'Acció', etf: 'ETF', cripto: 'Cripto' }
 
 export function assetTypeLabel(type) {
   return ASSET_TYPE_LABELS[type] ?? type

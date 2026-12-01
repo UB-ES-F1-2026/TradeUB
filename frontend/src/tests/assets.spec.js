@@ -26,6 +26,7 @@ describe('assetTypeLabel', () => {
   it('tradueix els tipus del catàleg', () => {
     expect(assetTypeLabel('accio')).toBe('Acció')
     expect(assetTypeLabel('etf')).toBe('ETF')
+    expect(assetTypeLabel('cripto')).toBe('Cripto')
   })
 
   it('deixa igual un tipus desconegut', () => {
