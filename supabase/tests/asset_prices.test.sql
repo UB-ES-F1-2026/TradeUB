@@ -131,7 +131,8 @@ begin
     perform pg_temp.ok(v_open_jump <= 0.005, format('preu: l''obertura no salta respecte al tancament (màxim %s %%)', round(v_open_jump * 100, 3)));
 end $$;
 
--- Rang diari entre l'1 % i el 3 %, amb una mostra cada minut, de tots els actius durant 5 sessions
+-- Rang diari entre l'1 % i el 3 %, amb una mostra cada minut, de totes les accions i els ETF durant 5 sessions. Les
+-- criptomonedes (US5.7) es mouen més i tenen el seu rang a crypto_assets.test.sql.
 do $$
 declare
     v_min numeric;
@@ -146,6 +147,7 @@ begin
                 pg_temp.at('2026-11-30 22:59:00') + d.day * interval '1 day',
                 interval '1 minute'
             ) as s(at)
+        where a.type in ('accio', 'etf')
     ), ranges as (
         select max(price) / min(price) - 1 as r from samples group by id, day
     )

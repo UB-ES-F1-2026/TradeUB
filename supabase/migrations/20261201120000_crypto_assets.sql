@@ -4,6 +4,10 @@
 -- d'actius, els noms i els tickers són reals i el preu és simulat: close_price_eur és el preu d'ancoratge del motor
 -- de preus (20261127120000_asset_prices.sql), no una cotització real.
 --
+-- Les criptomonedes cotitzen a tota hora (C2): market_is_open sempre és cert, asset_price les mou amb un rellotge de
+-- segons reals en lloc del rellotge de mercat, i a asset_quotes la variació és respecte al preu de fa 24 hores (C3).
+-- Els preus de les accions i els ETF no canvien: mateix rellotge i mateixa fórmula.
+--
 -- Tercera migració de la cadena SQL del Sprint 3 (després de 20261127120000_asset_prices.sql).
 --
 -- Després d'aquesta migració, 20261114120000_assets_catalog.sql ja no es pot tornar a executar sola: el seu check de
@@ -47,3 +51,127 @@ on conflict (ticker) do update set
     price_date = excluded.price_date,
     volatility = excluded.volatility,
     drift = excluded.drift;
+
+-- --- Horari ---
+--
+-- Mateixa funció que a 20261127120000_asset_prices.sql, amb 'cripto' sempre obert.
+
+create or replace function public.market_is_open(p_asset_type text, p_at timestamptz default now())
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+    select case
+        when p_asset_type in ('accio', 'etf') then
+            extract(isodow from (p_at at time zone 'Europe/Madrid')) between 1 and 5
+            and (p_at at time zone 'Europe/Madrid')::time >= time '07:30'
+            and (p_at at time zone 'Europe/Madrid')::time < time '23:00'
+        when p_asset_type = 'cripto' then true
+        else false
+    end
+$$;
+
+-- Rellotge de les criptomonedes: segons reals des del mateix origen que el rellotge de mercat (dilluns 5 de gener
+-- de 2026, 00:00, hora de Madrid), amb resolució d'1 segon. Avança a tota hora, també de nit i el cap de setmana.
+
+create or replace function public.crypto_seconds(p_at timestamptz default now())
+returns bigint
+language sql
+stable
+set search_path = ''
+as $$
+    select floor(extract(epoch from p_at - (timestamp '2026-01-05 00:00' at time zone 'Europe/Madrid')))::bigint
+$$;
+
+revoke all on function public.market_is_open(text, timestamptz) from public, anon, authenticated;
+grant execute on function public.market_is_open(text, timestamptz) to service_role;
+revoke all on function public.crypto_seconds(timestamptz) from public, anon, authenticated;
+grant execute on function public.crypto_seconds(timestamptz) to service_role;
+
+-- --- Preu ---
+--
+-- Mateixa fórmula que a 20261127120000_asset_prices.sql (la documentació hi és). L'únic canvi és el rellotge m: per a
+-- les criptomonedes, crypto_seconds; per a la resta, market_seconds com fins ara. Per això el preu de les accions i
+-- dels ETF és exactament el mateix que abans, i el de les criptomonedes no s'atura mai.
+
+create or replace function public.asset_price(p_asset_id bigint, p_at timestamptz default now())
+returns numeric
+language plpgsql
+stable
+set search_path = ''
+as $$
+declare
+    v_type text;
+    v_close double precision;
+    v_volatility double precision;
+    v_drift double precision;
+    v_m double precision;
+    v_noise double precision;
+begin
+    select type, close_price_eur, volatility, drift into v_type, v_close, v_volatility, v_drift
+    from public.assets
+    where id = p_asset_id;
+
+    if not found then
+        return null;
+    end if;
+
+    v_m := case when v_type = 'cripto' then public.crypto_seconds(p_at) else public.market_seconds(p_at) end;
+
+    -- Soroll de cada segon, entre −0,05 % i +0,05 %: els 32 primers bits de l'md5 de (actiu, segon), entre −1 i 1
+    v_noise := ('x' || substr(md5(p_asset_id::text || ':' || v_m::bigint::text), 1, 8))::bit(32)::integer / 2147483648.0;
+
+    return round((v_close * exp(
+        -- Tendència de setmanes: un cicle cada 30 sessions de 55.800 segons
+        v_drift * sin(2 * pi() * v_m / (30 * 55800.0) + p_asset_id * 2.399)
+        -- Dins del dia: cicles de 45 minuts, 2 hores i 5 hores
+        + v_volatility * (
+            0.55 * sin(2 * pi() * v_m / 2700.0 + p_asset_id * 1.731)
+            + 0.30 * sin(2 * pi() * v_m / 7200.0 + p_asset_id * 0.947)
+            + 0.15 * sin(2 * pi() * v_m / 18000.0 + p_asset_id * 3.083)
+        )
+        + 0.0005 * v_noise
+    ))::numeric, 2);
+end;
+$$;
+
+revoke all on function public.asset_price(bigint, timestamptz) from public, anon, authenticated;
+grant execute on function public.asset_price(bigint, timestamptz) to service_role;
+
+-- --- Cotització actual ---
+--
+-- Mateixes columnes, en el mateix ordre, que a 20261127120000_asset_prices.sql (create or replace view no deixa
+-- canviar-les). Per a les criptomonedes:
+-- - price_at: el segon actual, perquè el preu no s'atura mai.
+-- - daily_change_pct: respecte al preu de fa 24 hores (C3), perquè no hi ha sessions.
+
+create or replace view public.asset_quotes
+with (security_invoker = true)
+as
+select
+    a.id,
+    a.name,
+    a.ticker,
+    a.isin,
+    a.type,
+    q.price,
+    case
+        when a.type = 'cripto' then date_trunc('second', now())
+        else public.market_time(c.m)
+    end as price_at,
+    round((q.price / q.previous_close - 1) * 100, 2) as daily_change_pct,
+    public.market_is_open(a.type) as market_open
+from public.assets as a
+cross join lateral (select public.market_seconds() as m) as c
+cross join lateral (
+    select
+        public.asset_price(a.id) as price,
+        case
+            when a.type = 'cripto' then public.asset_price(a.id, now() - interval '24 hours')
+            else public.asset_price(a.id, public.market_time(floor(c.m / 55800.0)::bigint * 55800 - 1))
+        end as previous_close
+) as q;
+
+revoke all on public.asset_quotes from public, anon, authenticated;
+grant select on public.asset_quotes to service_role;
