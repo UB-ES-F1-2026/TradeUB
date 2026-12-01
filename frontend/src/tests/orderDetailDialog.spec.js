@@ -106,4 +106,50 @@ describe('OrderDetailDialog', () => {
     expect(apiGet).not.toHaveBeenCalled()
     expect(wrapper.find('[data-test="ui-dialog"]').exists()).toBe(false)
   })
+
+  it("una ordre pendent mostra l'estat amb la insígnia d'avís, el preu i el total estimats i cap saldo (US6.6)", async () => {
+    apiGet.mockResolvedValue({
+      ...BUY,
+      status: 'pendent',
+      price: null,
+      amount: null,
+      commission: null,
+      total: null,
+      executed_at: null,
+      balance_after: null,
+      estimated_price: '212.400000',
+      estimated_total: '638.20',
+      rejection_reason: null,
+    })
+    const wrapper = await mountDetail()
+
+    const status = wrapper.get('[data-test="order-status"]')
+    expect(status.text()).toBe('Pendent')
+    expect(status.classes()).toContain('ui-badge--warning')
+    expect(wrapper.get('[data-test="order-headline"]').classes()).toContain('order__headline--neutral')
+    expect(wrapper.get('[data-test="order-price"] dt').text()).toBe('Preu estimat')
+    expect(wrapper.get('[data-test="order-total"] dt').text()).toBe('Total estimat')
+    expect(field(wrapper, 'total')).toBe('638,20 €')
+    expect(wrapper.find('[data-test="order-balance"]').exists()).toBe(false)
+  })
+
+  it('una ordre rebutjada mostra el motiu (US6.6)', async () => {
+    apiGet.mockResolvedValue({
+      ...BUY,
+      status: 'rebutjada',
+      price: null,
+      amount: null,
+      commission: null,
+      total: null,
+      executed_at: null,
+      balance_after: null,
+      estimated_price: '212.400000',
+      estimated_total: '638.20',
+      rejection_reason: "Saldo insuficient en el moment de l'execució.",
+    })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.get('[data-test="order-status"]').classes()).toContain('ui-badge--danger')
+    expect(field(wrapper, 'reason')).toBe("Saldo insuficient en el moment de l'execució.")
+  })
 })

@@ -29,9 +29,11 @@ const ASSET = {
 }
 const FAILED = "No s'ha pogut processar la compra. El teu saldo no ha canviat."
 const eur = (amount) => formatCurrency(amount, 'EUR')
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-async function mountCard({ balance = 100 } = {}) {
+async function mountCard({ balance = 100, reserved = 0, asset = ASSET } = {}) {
   useAccountStore().balance = balance
+  useAccountStore().reserved = reserved
   // El diàleg del PIN no consulta GET /profile/pin si ja se sap que n'hi ha (els casos sense PIN, a pinDialog.spec.js)
   useProfileStore().pinConfigured = true
   const blank = { render: () => null }
@@ -44,7 +46,7 @@ async function mountCard({ balance = 100 } = {}) {
   })
   router.push('/actius')
   await router.isReady()
-  const wrapper = mount(BuyCard, { props: { asset: ASSET }, global: { plugins: [router] } })
+  const wrapper = mount(BuyCard, { props: { asset }, global: { plugins: [router] } })
   await flushPromises()
   return { wrapper, router }
 }
@@ -181,7 +183,11 @@ describe('BuyCard', () => {
 
       await confirmWith(wrapper, '1234')
 
-      expect(apiPost).toHaveBeenCalledWith('/orders/buy', { asset_id: 7, units: 3 }, { 'X-PIN': '1234' })
+      expect(apiPost).toHaveBeenCalledWith(
+        '/orders/buy',
+        { asset_id: 7, units: 3 },
+        { 'X-PIN': '1234', 'Idempotency-Key': expect.stringMatching(UUID) },
+      )
       expect(useAccountStore().balance).toBe(69.39)
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
@@ -258,6 +264,90 @@ describe('BuyCard', () => {
 
       expect(wrapper.get('[data-test="buy-error"]').text()).toBe(FAILED)
       expect(wrapper.emitted('close')).toBeUndefined()
+    })
+  })
+
+  describe('ordres pendents (US6.6)', () => {
+    const keyOf = (call) => call[2]['Idempotency-Key']
+
+    it('compara el total amb el saldo disponible, sense el reservat', async () => {
+      // 100 € de saldo, 80 € reservats: 3 unitats (30,61 €) no hi caben
+      const { wrapper } = await mountCard({ balance: 100, reserved: 80 })
+
+      await typeUnits(wrapper, '3')
+
+      expect(wrapper.get('[data-test="buy-insufficient"]').text()).toContain(eur(10.61))
+      expect(wrapper.get('[data-test="buy-continue"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('el saldo restant és el disponible després de la compra', async () => {
+      const { wrapper } = await mountCard({ balance: 100, reserved: 20 })
+
+      await typeUnits(wrapper, '3')
+
+      expect(wrapper.text()).toContain('Saldo disponible restant')
+      expect(wrapper.get('[data-test="buy-remaining"]').text()).toBe(eur(49.39))
+    })
+
+    it('amb el mercat tancat, el diàleg del PIN avisa que l\'ordre s\'executarà a l\'obertura', async () => {
+      const { wrapper } = await mountCard({ asset: { ...ASSET, market_open: false } })
+
+      await continueWith(wrapper, '3')
+
+      expect(wrapper.get('[data-test="market-closed-notice"]').text()).toBe(
+        "El mercat està tancat. L'ordre s'executarà a l'obertura al preu d'aquell moment.",
+      )
+    })
+
+    it('amb el mercat obert, el diàleg del PIN no porta l\'avís', async () => {
+      const { wrapper } = await mountCard()
+
+      await continueWith(wrapper, '3')
+
+      expect(wrapper.find('[data-test="market-closed-notice"]').exists()).toBe(false)
+    })
+
+    it('una compra pendent torna a llegir el saldo per tenir el reservat', async () => {
+      apiPost.mockResolvedValue({ status: 'pendent', balance: '100.00', units: '0', total: '30.61' })
+      apiGet.mockResolvedValue({ balance: '100.00', reserved: '30.61', available: '69.39', currency: 'EUR' })
+      const { wrapper } = await mountCard({ asset: { ...ASSET, market_open: false } })
+      await continueWith(wrapper, '3')
+
+      await confirmWith(wrapper, '1234')
+
+      expect(apiGet).toHaveBeenCalledWith('/account/balance')
+      expect(useAccountStore().reserved).toBe(30.61)
+      expect(useAccountStore().available).toBe(69.39)
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it('després d\'un error, tornar a confirmar la mateixa compra reutilitza la clau', async () => {
+      apiPost.mockRejectedValueOnce(new ApiError(500, 'Error intern'))
+      apiPost.mockResolvedValueOnce({ balance: '69.39', units: '3' })
+      const { wrapper } = await mountCard()
+      await continueWith(wrapper, '3')
+      await confirmWith(wrapper, '1234')
+
+      await wrapper.get('[data-test="buy-units-form"]').trigger('submit')
+      await flushPromises()
+      await confirmWith(wrapper, '1234')
+
+      expect(apiPost).toHaveBeenCalledTimes(2)
+      expect(keyOf(apiPost.mock.calls[1])).toBe(keyOf(apiPost.mock.calls[0]))
+    })
+
+    it('canviar les unitats genera una clau nova', async () => {
+      apiPost.mockRejectedValueOnce(new ApiError(500, 'Error intern'))
+      apiPost.mockResolvedValueOnce({ balance: '79.59', units: '2' })
+      const { wrapper } = await mountCard()
+      await continueWith(wrapper, '3')
+      await confirmWith(wrapper, '1234')
+
+      await continueWith(wrapper, '2')
+      await confirmWith(wrapper, '1234')
+
+      expect(keyOf(apiPost.mock.calls[1])).toMatch(UUID)
+      expect(keyOf(apiPost.mock.calls[1])).not.toBe(keyOf(apiPost.mock.calls[0]))
     })
   })
 })
