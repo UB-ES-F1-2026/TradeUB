@@ -113,8 +113,10 @@ def test_buy_with_market_closed_reserves_and_stays_pending():
 
     assert "if v_balance - v_reserved < v_total then" in pending
     assert (
-        "insert into public.orders (user_id, asset_id, side, status, units, reserved_amount, idempotency_key) "
-        "values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, p_idempotency_key)" in pending
+        "insert into public.orders ( user_id, asset_id, side, status, units, reserved_amount, estimated_price, "
+        "estimated_total, idempotency_key ) "
+        "values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, v_price, v_total, p_idempotency_key)"
+        in pending
     )
     # The pending branch returns before any cash movement or position change
     branch = pending[: pending.index("end if; v_balance := public.process_cash_movement(")]
@@ -134,8 +136,9 @@ def test_sell_counts_only_free_units_and_stays_pending():
     # The free-units check comes before both branches, so it also applies with the market open
     assert body.index("if v_free < p_units then") < body.index("if not public.market_is_open(v_type) then")
     assert (
-        "insert into public.orders (user_id, asset_id, side, status, units, idempotency_key) "
-        "values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, p_idempotency_key)" in body
+        "insert into public.orders (user_id, asset_id, side, status, units, estimated_price, estimated_total, "
+        "idempotency_key) values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, v_price, v_net, "
+        "p_idempotency_key)" in body
     )
     assert "'status', 'pendent'" in body
     assert "'status', 'executada'" in body
@@ -195,3 +198,35 @@ def test_repeated_key_returns_the_same_order_after_locking_the_account():
         assert "process_cash_movement" not in replay, name
         assert "'order_id', v_existing.id" in body, name
         assert "errcode = 'p0006'" in body, name
+
+
+def test_pending_orders_save_the_estimate():
+    sql = load_sql()
+
+    assert "add column if not exists estimated_price numeric(18, 6)" in sql
+    assert "add column if not exists estimated_total numeric(14, 2)" in sql
+    assert "and estimated_price is not null and estimated_total is not null" in constraint(sql, "orders_pending_check")
+    assert "'compra', 'pendent', p_units, v_total, v_price, v_total, p_idempotency_key" in function(sql, "buy_asset")
+    assert "'venda', 'pendent', p_units, v_price, v_net, p_idempotency_key" in function(sql, "sell_asset")
+
+
+def test_history_view_joins_movements_and_orders_without_movement():
+    sql = load_sql()
+    view = sql[sql.index("create or replace view public.account_history") :]
+
+    assert view.startswith("create or replace view public.account_history with (security_invoker = true)")
+    assert "from public.cash_movements as m left join public.orders as o on o.cash_movement_id = m.id" in view
+    assert "'executada'::text as status" in view
+    assert "union all" in view
+    # Orders without movement: estimated total with the sign of a movement and no balance
+    assert "case when o.side = 'compra' then -o.estimated_total else o.estimated_total end" in view
+    assert "null::numeric" in view
+    assert "o.status = 'pendent'" in view
+    assert "where o.cash_movement_id is null" in view
+
+
+def test_history_view_is_read_with_the_user_client():
+    sql = load_sql()
+
+    assert "revoke all on public.account_history from public, anon" in sql
+    assert "grant select on public.account_history to authenticated, service_role" in sql

@@ -17,6 +17,10 @@
 --   El saldo disponible és el saldo menys la suma de les reserves de les ordres pendents. A la venda és null: el que
 --   es reserva són les unitats. Quan l'ordre deixa de ser pendent, la reserva ja no compta, però el valor es manté
 --   perquè l'historial pugui mostrar el total estimat.
+-- - estimated_price i estimated_total: el preu aturat i el total estimat (a la compra, el cost més la comissió; a la
+--   venda, l'import net) del moment de crear l'ordre pendent. Els mostren l'historial i el detall ("Preu estimat",
+--   "Total estimat") sense haver de calcular preus, que només pot fer service_role. A la compra, estimated_total és
+--   igual que reserved_amount, però un és el que es reserva i l'altre el que es mostra.
 -- - idempotency_key: la clau de la capçalera Idempotency-Key de POST /orders/buy i /sell. Única per usuari: si arriba
 --   una petició amb una clau ja feta servir, es retorna la mateixa ordre. Les ordres anteriors no en tenen (null no és
 --   igual a cap altre valor, així que no xoquen).
@@ -27,6 +31,8 @@ alter table public.orders
     alter column commission drop not null,
     alter column total drop not null,
     add column if not exists reserved_amount numeric(14, 2),
+    add column if not exists estimated_price numeric(18, 6),
+    add column if not exists estimated_total numeric(14, 2),
     add column if not exists idempotency_key uuid;
 
 -- add constraint no admet "if not exists": s'esborra abans perquè la migració es pugui tornar a executar.
@@ -54,6 +60,7 @@ alter table public.orders
         or (
             price is null and amount is null and commission is null and total is null
             and executed_at is null and cash_movement_id is null and rejection_reason is null
+            and estimated_price is not null and estimated_total is not null
             and (
                 (side = 'compra' and reserved_amount is not null and reserved_amount > 0)
                 or (side = 'venda' and reserved_amount is null)
@@ -191,8 +198,8 @@ $$;
 --   desplegat i orders.test.sql no la passen.
 -- - Retorna status ('executada' o 'pendent'). En una pendent, price, cost, commission i total són els estimats,
 --   balance és el saldo (no canvia), i units i avg_price són els de la posició actual (0 i null si encara no n'hi ha).
---   En una repetició, els imports són els desats a l'ordre (en una pendent, el preu estimat es torna a calcular: amb
---   el mercat tancat és el mateix) i balance, units i avg_price són els d'ara.
+--   En una repetició, els imports són els desats a l'ordre (en una pendent, els estimats) i balance, units i
+--   avg_price són els d'ara.
 --
 -- Postgres tracta una signatura diferent com una funció nova: s'esborra la de tres paràmetres perquè una crida amb
 -- tres no sigui ambigua, i es tornen a donar els permisos.
@@ -261,10 +268,10 @@ begin
             from public.positions
             where user_id = p_user_id and asset_id = p_asset_id;
 
-            v_price := coalesce(v_existing.price, public.asset_price(p_asset_id));
+            v_price := coalesce(v_existing.price, v_existing.estimated_price);
             v_cost := coalesce(v_existing.amount, p_units * v_price);
             v_commission := coalesce(v_existing.commission, least(ceil(v_cost) / 100, 1.00));
-            v_total := coalesce(v_existing.total, v_existing.reserved_amount);
+            v_total := coalesce(v_existing.total, v_existing.estimated_total);
 
             return jsonb_build_object(
                 'order_id', v_existing.id,
@@ -305,8 +312,10 @@ begin
                 using errcode = 'P0003';
         end if;
 
-        insert into public.orders (user_id, asset_id, side, status, units, reserved_amount, idempotency_key)
-        values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, p_idempotency_key)
+        insert into public.orders (
+            user_id, asset_id, side, status, units, reserved_amount, estimated_price, estimated_total, idempotency_key
+        )
+        values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, v_price, v_total, p_idempotency_key)
         returning id into v_order_id;
 
         select units, avg_price into v_units, v_avg_price
@@ -393,8 +402,8 @@ grant execute on function public.buy_asset(uuid, bigint, numeric, uuid) to servi
 --   igual: el compte es bloqueja primer, una clau repetida torna la mateixa ordre i una clau d'una altra operació
 --   dona P0006.
 -- - Retorna status. En una pendent, price, amount, commission i net són els estimats, balance és el saldo (no canvia)
---   i units són les unitats lliures que queden. En una repetició, els imports són els desats a l'ordre i balance,
---   units (les lliures) i avg_price són els d'ara.
+--   i units són les unitats lliures que queden. En una repetició, els imports són els desats a l'ordre (en una
+--   pendent, els estimats) i balance, units (les lliures) i avg_price són els d'ara.
 --
 -- Com a buy_asset, s'esborra la signatura de tres paràmetres i es tornen a donar els permisos.
 
@@ -464,10 +473,10 @@ begin
                     using errcode = 'P0006';
             end if;
 
-            v_price := coalesce(v_existing.price, public.asset_price(p_asset_id));
+            v_price := coalesce(v_existing.price, v_existing.estimated_price);
             v_amount := coalesce(v_existing.amount, p_units * v_price);
             v_commission := coalesce(v_existing.commission, least(ceil(v_amount) / 100, 1.00));
-            v_net := coalesce(v_existing.total, v_amount - v_commission);
+            v_net := coalesce(v_existing.total, v_existing.estimated_total);
 
             return jsonb_build_object(
                 'order_id', v_existing.id,
@@ -504,8 +513,8 @@ begin
     v_net := v_amount - v_commission;
 
     if not public.market_is_open(v_type) then
-        insert into public.orders (user_id, asset_id, side, status, units, idempotency_key)
-        values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, p_idempotency_key)
+        insert into public.orders (user_id, asset_id, side, status, units, estimated_price, estimated_total, idempotency_key)
+        values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, v_price, v_net, p_idempotency_key)
         returning id into v_order_id;
 
         return jsonb_build_object(
@@ -568,3 +577,55 @@ $$;
 
 revoke all on function public.sell_asset(uuid, bigint, numeric, uuid) from public, anon, authenticated;
 grant execute on function public.sell_asset(uuid, bigint, numeric, uuid) to service_role;
+
+-- --- Historial ---
+--
+-- account_history: l'historial de US3.5 i US6.5 amb les ordres que encara no tenen moviment (US6.6). La llegeix
+-- GET /api/v1/account/movements amb el client de l'usuari: amb security_invoker s'hi apliquen el RLS de
+-- cash_movements, orders i assets, així que cada usuari només hi veu el seu.
+--
+-- - Moviments: tots els de cash_movements, amb la seva ordre si en tenen. status és 'executada': un moviment ja
+--   s'ha fet, també els ingressos, les retirades i les compres i vendes d'abans de US6.5.
+-- - Ordres sense moviment (pendents i rebutjades): id i order_id són l'id de l'ordre, type és el tipus de l'ordre,
+--   amount és el total estimat amb el signe d'un moviment (negatiu a la compra) i balance_after és null.
+-- - is_pending: perquè l'historial posi les pendents primer.
+
+create or replace view public.account_history
+with (security_invoker = true)
+as
+select
+    m.id,
+    m.user_id,
+    m.created_at,
+    m.type,
+    m.amount,
+    m.balance_after,
+    m.iban_masked,
+    o.id as order_id,
+    'executada'::text as status,
+    o.units,
+    a.ticker,
+    false as is_pending
+from public.cash_movements as m
+left join public.orders as o on o.cash_movement_id = m.id
+left join public.assets as a on a.id = o.asset_id
+union all
+select
+    o.id,
+    o.user_id,
+    o.created_at,
+    o.side,
+    case when o.side = 'compra' then -o.estimated_total else o.estimated_total end,
+    null::numeric,
+    null::text,
+    o.id,
+    o.status,
+    o.units,
+    a.ticker,
+    o.status = 'pendent'
+from public.orders as o
+join public.assets as a on a.id = o.asset_id
+where o.cash_movement_id is null;
+
+revoke all on public.account_history from public, anon;
+grant select on public.account_history to authenticated, service_role;
