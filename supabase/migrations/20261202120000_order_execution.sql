@@ -6,6 +6,8 @@
 --
 -- Sisena migració de la cadena SQL del Sprint 3 (després de 20261201140000_pending_orders.sql).
 --
+-- L'execució la fa execute_due_orders, que pg_cron crida cada minut si l'extensió està activada (vegeu el final).
+--
 -- La migració es pot tornar a executar.
 
 -- --- Obertura del mercat ---
@@ -503,3 +505,131 @@ $$;
 
 revoke all on function public.sell_asset(uuid, bigint, numeric, uuid) from public, anon, authenticated;
 grant execute on function public.sell_asset(uuid, bigint, numeric, uuid) to service_role;
+
+-- --- Execució a l'obertura ---
+--
+-- execute_due_orders(usuari): executa les ordres pendents que ja han tingut l'obertura del seu mercat
+-- (next_market_open(tipus, created_at) <= now()), per ordre d'arribada: si un usuari té dues compres pendents, la
+-- primera passa davant pel saldo. Sense usuari, les de tothom (és el que fa pg_cron); amb usuari, només les seves.
+-- Retorna quantes n'ha processat, executades o rebutjades.
+--
+-- - Bloqueig: primer el compte de l'usuari, després l'ordre amb "for update skip locked". Si una altra execució ja la
+--   té, o ja no és pendent, se salta.
+-- - Preu: el de l'obertura, asset_price(actiu, obertura), i executed_at és l'instant de l'obertura, no el del procés.
+--   El moviment d'efectiu porta l'hora real en què s'executa (fins a un minut després, amb pg_cron).
+-- - Compra: primer es marca 'rebutjada', que allibera la seva reserva, i després es cobra amb apply_buy. Així
+--   process_cash_movement compta "disponible + reserva d'aquesta ordre ≥ total real" sense canviar-ne la signatura.
+--   Si va bé, l'ordre passa a 'executada' amb els imports reals. Si dona P0003, el bloc es desfà i l'ordre queda
+--   'rebutjada' amb el motiu.
+-- - Venda: les unitats ja estaven reservades, així que no hauria de fallar. Si mai donés P0005, també queda rebutjada,
+--   perquè una sola ordre no bloquegi les de tothom cada minut. Qualsevol altre error es propaga: és un error real.
+-- - Es conserven els estimats i la reserva, perquè el detall pugui mostrar què s'esperava.
+
+create or replace function public.execute_due_orders(p_user_id uuid default null)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_due record;
+    v_order public.orders%rowtype;
+    v_open timestamptz;
+    v_price numeric(12, 2);
+    v_result jsonb;
+    v_movement_id uuid;
+    v_processed integer := 0;
+begin
+    for v_due in
+        select o.id, o.user_id, a.type
+        from public.orders as o
+        join public.assets as a on a.id = o.asset_id
+        where o.status = 'pendent'
+            and (p_user_id is null or o.user_id = p_user_id)
+            and public.next_market_open(a.type, o.created_at) <= now()
+        order by o.created_at, o.id
+    loop
+        perform 1 from public.accounts where user_id = v_due.user_id for update;
+
+        select * into v_order
+        from public.orders
+        where id = v_due.id and status = 'pendent'
+        for update skip locked;
+
+        if not found then
+            continue;
+        end if;
+
+        v_open := public.next_market_open(v_due.type, v_order.created_at);
+        v_price := public.asset_price(v_order.asset_id, v_open);
+        v_movement_id := gen_random_uuid();
+
+        if v_order.side = 'compra' then
+            begin
+                update public.orders
+                set status = 'rebutjada', rejection_reason = 'Saldo insuficient en el moment de l''execució.'
+                where id = v_order.id;
+
+                v_result := public.apply_buy(v_order.user_id, v_order.asset_id, v_order.units, v_price, v_movement_id);
+
+                update public.orders
+                set status = 'executada',
+                    rejection_reason = null,
+                    price = v_price,
+                    amount = (v_result ->> 'cost')::numeric,
+                    commission = (v_result ->> 'commission')::numeric,
+                    total = (v_result ->> 'total')::numeric,
+                    avg_price_at_execution = (v_result ->> 'previous_avg_price')::numeric,
+                    executed_at = v_open,
+                    cash_movement_id = v_movement_id
+                where id = v_order.id;
+            exception when sqlstate 'P0003' then
+                update public.orders
+                set status = 'rebutjada', rejection_reason = 'Saldo insuficient en el moment de l''execució.'
+                where id = v_order.id;
+            end;
+        else
+            begin
+                v_result := public.apply_sell(v_order.user_id, v_order.asset_id, v_order.units, v_price, v_movement_id);
+
+                update public.orders
+                set status = 'executada',
+                    price = v_price,
+                    amount = (v_result ->> 'amount')::numeric,
+                    commission = (v_result ->> 'commission')::numeric,
+                    total = (v_result ->> 'net')::numeric,
+                    avg_price_at_execution = (v_result ->> 'avg_price')::numeric,
+                    executed_at = v_open,
+                    cash_movement_id = v_movement_id
+                where id = v_order.id;
+            exception when sqlstate 'P0005' then
+                update public.orders
+                set status = 'rebutjada', rejection_reason = 'Unitats insuficients en el moment de l''execució.'
+                where id = v_order.id;
+            end;
+        end if;
+
+        v_processed := v_processed + 1;
+    end loop;
+
+    return v_processed;
+end;
+$$;
+
+revoke all on function public.execute_due_orders(uuid) from public, anon, authenticated;
+grant execute on function public.execute_due_orders(uuid) to service_role;
+
+-- --- Programació amb pg_cron ---
+--
+-- Cada minut, si l'extensió pg_cron està activada (a Supabase, Database → Extensions; requereix revisió humana). Si
+-- no ho està, no es programa res: és el cas del Postgres de la CI, on els tests criden execute_due_orders
+-- directament. cron.schedule substitueix la tasca que ja té el mateix nom, així que la migració es pot tornar a
+-- executar, també després d'activar l'extensió. La tasca s'executa sense token d'usuari: auth.role() és null i la
+-- defensa de process_cash_movement no la bloqueja.
+
+do $$
+begin
+    if exists (select 1 from pg_extension where extname = 'pg_cron') then
+        perform cron.schedule('execute-due-orders', '* * * * *', 'select public.execute_due_orders()');
+    end if;
+end $$;

@@ -68,10 +68,47 @@ def test_buy_and_sell_execute_through_the_shared_functions():
     assert "delete from public.positions" not in sell
 
 
+def test_due_orders_run_in_arrival_order_after_locking_account_and_order():
+    body = function(load_sql(), "execute_due_orders")
+
+    assert "and public.next_market_open(a.type, o.created_at) <= now() order by o.created_at, o.id" in body
+    lock = "perform 1 from public.accounts where user_id = v_due.user_id for update"
+    order_lock = "where id = v_due.id and status = 'pendent' for update skip locked"
+    assert body.index(lock) < body.index(order_lock)
+
+
+def test_due_orders_execute_at_the_opening_price_and_time():
+    body = function(load_sql(), "execute_due_orders")
+
+    assert "v_open := public.next_market_open(v_due.type, v_order.created_at)" in body
+    assert "v_price := public.asset_price(v_order.asset_id, v_open)" in body
+    assert body.count("executed_at = v_open") == 2
+
+
+def test_buy_releases_its_reservation_and_is_rejected_without_balance():
+    body = function(load_sql(), "execute_due_orders")
+    buy = body[body.index("if v_order.side = 'compra' then") : body.index("exception when sqlstate 'p0003'")]
+
+    # Marked as rejected (no longer pending, so its reservation does not count) before charging
+    assert buy.index("set status = 'rebutjada'") < buy.index("public.apply_buy(")
+    assert "set status = 'executada', rejection_reason = null" in buy
+    assert "exception when sqlstate 'p0003' then" in body
+    assert "exception when sqlstate 'p0005' then" in body
+
+
+def test_cron_schedules_the_execution_only_if_the_extension_exists():
+    sql = load_sql()
+
+    assert "if exists (select 1 from pg_extension where extname = 'pg_cron') then" in sql
+    assert "perform cron.schedule('execute-due-orders', '* * * * *', 'select public.execute_due_orders()')" in sql
+    assert "create extension" not in sql
+
+
 def test_only_service_role_can_execute():
     sql = load_sql()
 
     for signature in (
+        "public.execute_due_orders(uuid)",
         "public.next_market_open(text, timestamptz)",
         "public.apply_buy(uuid, bigint, numeric, numeric, uuid)",
         "public.apply_sell(uuid, bigint, numeric, numeric, uuid)",
