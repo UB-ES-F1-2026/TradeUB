@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import AssetSearch from '../components/AssetSearch.vue'
 import BuyCard from '../components/BuyCard.vue'
 import SellCard from '../components/SellCard.vue'
@@ -16,6 +16,15 @@ const account = useAccountStore()
 // Operació oberta: { type: 'buy' | 'sell', asset }. Només n'hi ha una alhora; la targeta es tanca en cancel·lar o
 // quan l'operació ha anat bé
 const operation = ref(null)
+
+// Preus en directe de la cerca (US5.6). La targeta rep la fila amb l'últim preu de la mateixa consulta que la llista,
+// no la còpia de quan es va obrir
+const quotes = ref({})
+const operationAsset = computed(() => {
+  if (!operation.value) return null
+  const { asset } = operation.value
+  return { ...asset, ...quotes.value[asset.id] }
+})
 
 // La verificació es llegeix sense bloquejar el cercador. Fins que arriba (o si falla) no es pot triar cap actiu.
 // Les posicions diuen quins actius es poden vendre; si no es poden llegir, només no surt "Ven"
@@ -49,13 +58,13 @@ function close() {
       <BuyCard
         v-if="operation.type === 'buy'"
         :key="`buy-${operation.asset.id}`"
-        :asset="operation.asset"
+        :asset="operationAsset"
         @close="close"
       />
       <SellCard
         v-else
         :key="`sell-${operation.asset.id}`"
-        :asset="operation.asset"
+        :asset="operationAsset"
         @close="close"
       />
     </template>
@@ -63,6 +72,8 @@ function close() {
     <AssetSearch
       :selectable="verification.canOperate"
       :holdings="account.positions"
+      :follow="operation?.asset.id ?? null"
+      @quotes="quotes = $event"
       @select="open('buy', $event)"
       @sell="open('sell', $event)"
     />
