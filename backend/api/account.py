@@ -16,6 +16,7 @@ from core.cash_movements import (
     process_cash_movement,
 )
 from core.iban import mask_iban
+from core.orders import pending_reservations
 from core.profiles import IBAN_COLUMN, get_own_profile
 
 from .deps import (
@@ -33,7 +34,18 @@ def get_balance(
     user=Depends(require_verified_user),
     db: Client = Depends(get_user_client),
 ):
-    """Retorna el saldo simulat del compte virtual de l'usuari verificat (US2.4)."""
+    """Retorna el saldo simulat del compte virtual de l'usuari verificat (US2.4).
+
+    Amb el saldo reservat per les compres pendents i el disponible (US6.6).
+
+    Returns:
+        ``balance``, ``currency``, ``updated_at``, ``reserved`` i
+        ``available`` (``balance`` − ``reserved``).
+
+    Raises:
+        HTTPException: 403 si l'usuari no està verificat, 404 si no té compte
+            i 500 si no es pot llegir el saldo o les reserves.
+    """
     try:
         response = (
             db.table("accounts")
@@ -41,13 +53,19 @@ def get_balance(
             .eq("user_id", user["sub"])
             .execute()
         )
+        if not response.data:
+            raise HTTPException(status_code=404, detail="Compte no trobat")
+        reserved, _ = pending_reservations(db, user["sub"])
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'ha pogut recuperar el saldo"
         ) from e
-    if not response.data:
-        raise HTTPException(status_code=404, detail="Compte no trobat")
-    return response.data[0]
+    account = response.data[0]
+    return {
+        **account,
+        "reserved": reserved,
+        "available": Decimal(str(account["balance"])) - reserved,
+    }
 
 
 @router.get("/positions")
@@ -62,9 +80,10 @@ def list_positions(
     ``positions`` tampoc deixa llegir les d'un altre usuari.
 
     Returns:
-        Llista de ``{"asset_id", "units"}``. ``units`` és un enter: les
-        posicions només admeten unitats enteres (#126). Sense posicions,
-        llista buida.
+        Llista de ``{"asset_id", "units", "available_units"}``. ``units`` és
+        un enter: les posicions només admeten unitats enteres (#126).
+        ``available_units`` són les unitats lliures, sense les de les vendes
+        pendents (US6.6). Sense posicions, llista buida.
 
     Raises:
         HTTPException: 403 si l'usuari no està verificat i 500 si no es poden
@@ -77,15 +96,23 @@ def list_positions(
             .eq("user_id", user["sub"])
             .execute()
         )
+        _, pending_units = pending_reservations(db, user["sub"]) if response.data else (None, {})
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'han pogut recuperar les posicions"
         ) from e
     # PostgREST retorna el numeric com a número o com a text ("3.00000000")
-    return [
-        {"asset_id": row["asset_id"], "units": int(Decimal(str(row["units"])))}
-        for row in response.data
-    ]
+    positions = []
+    for row in response.data:
+        units = Decimal(str(row["units"]))
+        positions.append(
+            {
+                "asset_id": row["asset_id"],
+                "units": int(units),
+                "available_units": int(units - pending_units.get(row["asset_id"], 0)),
+            }
+        )
+    return positions
 
 
 # Límits de cada ingrés (US3.2)
@@ -212,19 +239,22 @@ def _insufficient_balance_message(admin: Client, user: dict, data: Withdrawal) -
     """Missatge de saldo insuficient amb l'import que falta.
 
     La funció ja ha rebutjat la retirada; el saldo es torna a llegir només per
-    calcular quant falta. Si entremig ha entrat un ingrés i ja no faltaria
-    res, es mostra el mínim (0,01 €) en lloc d'un import negatiu.
+    calcular quant falta. Es compara amb el saldo disponible, sense les
+    reserves de les compres pendents (US6.6), que és el que comprova la
+    funció. Si entremig ha entrat un ingrés i ja no faltaria res, es mostra el
+    mínim (0,01 €) en lloc d'un import negatiu.
 
     Raises:
-        HTTPException: 500 si no es pot llegir el saldo.
+        HTTPException: 500 si no es pot llegir el saldo o les reserves.
     """
     try:
         current = get_account_balance(admin, user["sub"])
+        if current is None:
+            raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR)
+        reserved, _ = pending_reservations(admin, user["sub"])
     except PostgrestAPIError as e:
         raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR) from e
-    if current is None:
-        raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR)
-    missing = max(data.amount - current, Decimal("0.01"))
+    missing = max(data.amount - (current - reserved), Decimal("0.01"))
     return INSUFFICIENT_BALANCE_ERROR.format(missing=format_euros(missing))
 
 

@@ -165,6 +165,8 @@ class FakeWithdrawalAdmin:
             "profile_pins": [{"pin_hash": pin_hash}] if pin_hash else [],
             "profiles": [{**VERIFIED_PROFILE, "iban": "ES9121000418450200051332"}],
             "accounts": [{"balance": balance}],
+            # Sense ordres pendents: el saldo disponible és el saldo (US6.6)
+            "orders": [],
         }
         self.rpc_error = rpc_error
         self.rpc_call = None
