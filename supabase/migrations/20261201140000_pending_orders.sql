@@ -184,13 +184,26 @@ $$;
 --
 -- - La defensa del token d'un altre usuari (42501) era només a process_cash_movement. Una compra pendent no la crida,
 --   així que es comprova aquí, al principi.
+-- - Idempotència: p_idempotency_key és la clau de la capçalera Idempotency-Key. Primer es bloqueja el compte, també
+--   amb el mercat obert, perquè dues peticions amb la mateixa clau quedin en cua i la segona vegi l'ordre de la
+--   primera. Si la clau ja té una ordre del mateix actiu, tipus i unitats, es torna aquella ordre sense executar ni
+--   reservar res ("replayed": true). Si és d'una altra operació, P0006. Sense clau (null), com fins ara: el backend
+--   desplegat i orders.test.sql no la passen.
 -- - Retorna status ('executada' o 'pendent'). En una pendent, price, cost, commission i total són els estimats,
 --   balance és el saldo (no canvia), i units i avg_price són els de la posició actual (0 i null si encara no n'hi ha).
+--   En una repetició, els imports són els desats a l'ordre (en una pendent, el preu estimat es torna a calcular: amb
+--   el mercat tancat és el mateix) i balance, units i avg_price són els d'ara.
+--
+-- Postgres tracta una signatura diferent com una funció nova: s'esborra la de tres paràmetres perquè una crida amb
+-- tres no sigui ambigua, i es tornen a donar els permisos.
+
+drop function if exists public.buy_asset(uuid, bigint, numeric);
 
 create or replace function public.buy_asset(
     p_user_id uuid,
     p_asset_id bigint,
-    p_units numeric
+    p_units numeric,
+    p_idempotency_key uuid default null
 )
 returns jsonb
 language plpgsql
@@ -210,6 +223,7 @@ declare
     v_previous_avg_price numeric(18, 6);
     v_movement_id uuid := gen_random_uuid();
     v_order_id uuid;
+    v_existing public.orders%rowtype;
 begin
     if p_units is null or p_units <= 0 or p_units <> trunc(p_units) then
         raise exception 'Units must be a positive whole number'
@@ -219,6 +233,52 @@ begin
     if auth.role() <> 'service_role' and auth.uid() is distinct from p_user_id then
         raise exception 'User cannot modify another user account'
             using errcode = '42501';
+    end if;
+
+    -- Mateix ordre de bloqueig que process_cash_movement: primer el compte, després les ordres
+    select balance into v_balance
+    from public.accounts
+    where user_id = p_user_id
+    for update;
+
+    if not found then
+        raise exception 'Account not found for user %', p_user_id
+            using errcode = 'P0002';
+    end if;
+
+    if p_idempotency_key is not null then
+        select * into v_existing
+        from public.orders
+        where user_id = p_user_id and idempotency_key = p_idempotency_key;
+
+        if found then
+            if v_existing.side <> 'compra' or v_existing.asset_id <> p_asset_id or v_existing.units <> p_units then
+                raise exception 'Idempotency key already used for another order: %', p_idempotency_key
+                    using errcode = 'P0006';
+            end if;
+
+            select units, avg_price into v_units, v_avg_price
+            from public.positions
+            where user_id = p_user_id and asset_id = p_asset_id;
+
+            v_price := coalesce(v_existing.price, public.asset_price(p_asset_id));
+            v_cost := coalesce(v_existing.amount, p_units * v_price);
+            v_commission := coalesce(v_existing.commission, least(ceil(v_cost) / 100, 1.00));
+            v_total := coalesce(v_existing.total, v_existing.reserved_amount);
+
+            return jsonb_build_object(
+                'order_id', v_existing.id,
+                'status', v_existing.status,
+                'replayed', true,
+                'price', v_price::text,
+                'balance', v_balance::text,
+                'units', trunc(coalesce(v_units, 0))::text,
+                'avg_price', v_avg_price::text,
+                'cost', v_cost::text,
+                'commission', v_commission::text,
+                'total', v_total::text
+            );
+        end if;
     end if;
 
     -- El preu és el del motor de preus en aquest instant, mai el de la petició. now() és l'instant de la
@@ -236,17 +296,6 @@ begin
     v_total := v_cost + v_commission;
 
     if not public.market_is_open(v_type) then
-        -- Mateix ordre de bloqueig que process_cash_movement: primer el compte, després les reserves
-        select balance into v_balance
-        from public.accounts
-        where user_id = p_user_id
-        for update;
-
-        if not found then
-            raise exception 'Account not found for user %', p_user_id
-                using errcode = 'P0002';
-        end if;
-
         select coalesce(sum(reserved_amount), 0) into v_reserved
         from public.orders
         where user_id = p_user_id and status = 'pendent';
@@ -256,8 +305,8 @@ begin
                 using errcode = 'P0003';
         end if;
 
-        insert into public.orders (user_id, asset_id, side, status, units, reserved_amount)
-        values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total)
+        insert into public.orders (user_id, asset_id, side, status, units, reserved_amount, idempotency_key)
+        values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, p_idempotency_key)
         returning id into v_order_id;
 
         select units, avg_price into v_units, v_avg_price
@@ -267,6 +316,7 @@ begin
         return jsonb_build_object(
             'order_id', v_order_id,
             'status', 'pendent',
+            'replayed', false,
             'price', v_price::text,
             'balance', v_balance::text,
             'units', trunc(coalesce(v_units, 0))::text,
@@ -277,8 +327,7 @@ begin
         );
     end if;
 
-    -- Bloqueja el compte, comprova el saldo disponible i registra el moviment de compra
-    -- amb l'id que després es guarda a l'ordre.
+    -- Comprova el saldo disponible i registra el moviment de compra amb l'id que després es guarda a l'ordre.
     v_balance := public.process_cash_movement(
         p_user_id, 'compra', -v_total, p_movement_id => v_movement_id
     );
@@ -304,11 +353,11 @@ begin
     -- (US6.5) no canvia encara que després el preu de l'actiu sigui un altre.
     insert into public.orders (
         user_id, asset_id, side, status, units, price, amount, commission,
-        total, avg_price_at_execution, executed_at, cash_movement_id
+        total, avg_price_at_execution, executed_at, cash_movement_id, idempotency_key
     )
     values (
         p_user_id, p_asset_id, 'compra', 'executada', p_units, v_price, v_cost,
-        v_commission, v_total, v_previous_avg_price, now(), v_movement_id
+        v_commission, v_total, v_previous_avg_price, now(), v_movement_id, p_idempotency_key
     )
     returning id into v_order_id;
 
@@ -317,6 +366,7 @@ begin
     return jsonb_build_object(
         'order_id', v_order_id,
         'status', 'executada',
+        'replayed', false,
         'price', v_price::text,
         'balance', v_balance::text,
         'units', trunc(v_units)::text,
@@ -328,8 +378,8 @@ begin
 end;
 $$;
 
-revoke all on function public.buy_asset(uuid, bigint, numeric) from public, anon, authenticated;
-grant execute on function public.buy_asset(uuid, bigint, numeric) to service_role;
+revoke all on function public.buy_asset(uuid, bigint, numeric, uuid) from public, anon, authenticated;
+grant execute on function public.buy_asset(uuid, bigint, numeric, uuid) to service_role;
 
 -- --- Venda ---
 --
@@ -339,14 +389,22 @@ grant execute on function public.buy_asset(uuid, bigint, numeric) to service_rol
 -- 20261127120000_asset_prices.sql. Amb el mercat tancat, desa una ordre 'pendent' sense reserva de diners (el que
 -- es reserva són les unitats), sense moviment i sense tocar la posició.
 --
--- - Com a buy_asset, la defensa del token d'un altre usuari (42501) es comprova aquí.
+-- - Com a buy_asset, la defensa del token d'un altre usuari (42501) es comprova aquí, i la idempotència funciona
+--   igual: el compte es bloqueja primer, una clau repetida torna la mateixa ordre i una clau d'una altra operació
+--   dona P0006.
 -- - Retorna status. En una pendent, price, amount, commission i net són els estimats, balance és el saldo (no canvia)
---   i units són les unitats lliures que queden.
+--   i units són les unitats lliures que queden. En una repetició, els imports són els desats a l'ordre i balance,
+--   units (les lliures) i avg_price són els d'ara.
+--
+-- Com a buy_asset, s'esborra la signatura de tres paràmetres i es tornen a donar els permisos.
+
+drop function if exists public.sell_asset(uuid, bigint, numeric);
 
 create or replace function public.sell_asset(
     p_user_id uuid,
     p_asset_id bigint,
-    p_units numeric
+    p_units numeric,
+    p_idempotency_key uuid default null
 )
 returns jsonb
 language plpgsql
@@ -366,6 +424,7 @@ declare
     v_balance numeric(14, 2);
     v_movement_id uuid := gen_random_uuid();
     v_order_id uuid;
+    v_existing public.orders%rowtype;
 begin
     if p_units is null or p_units <= 0 or p_units <> trunc(p_units) then
         raise exception 'Units must be a positive whole number'
@@ -375,16 +434,6 @@ begin
     if auth.role() <> 'service_role' and auth.uid() is distinct from p_user_id then
         raise exception 'User cannot modify another user account'
             using errcode = '42501';
-    end if;
-
-    -- El preu és el del motor de preus en aquest instant, mai el de la petició. now() és l'instant de la
-    -- transacció: tota l'operació fa servir un sol preu (C7). Amb el mercat tancat, és el preu aturat del tancament.
-    select type into v_type from public.assets where id = p_asset_id;
-    v_price := public.asset_price(p_asset_id);
-
-    if v_price is null then
-        raise exception 'Asset not found: %', p_asset_id
-            using errcode = 'P0004';
     end if;
 
     -- Primer el compte, després la posició (mateix ordre que buy_asset).
@@ -404,6 +453,47 @@ begin
 
     v_free := coalesce(v_held, 0) - v_pending_units;
 
+    if p_idempotency_key is not null then
+        select * into v_existing
+        from public.orders
+        where user_id = p_user_id and idempotency_key = p_idempotency_key;
+
+        if found then
+            if v_existing.side <> 'venda' or v_existing.asset_id <> p_asset_id or v_existing.units <> p_units then
+                raise exception 'Idempotency key already used for another order: %', p_idempotency_key
+                    using errcode = 'P0006';
+            end if;
+
+            v_price := coalesce(v_existing.price, public.asset_price(p_asset_id));
+            v_amount := coalesce(v_existing.amount, p_units * v_price);
+            v_commission := coalesce(v_existing.commission, least(ceil(v_amount) / 100, 1.00));
+            v_net := coalesce(v_existing.total, v_amount - v_commission);
+
+            return jsonb_build_object(
+                'order_id', v_existing.id,
+                'status', v_existing.status,
+                'replayed', true,
+                'price', v_price::text,
+                'balance', v_balance::text,
+                'units', trunc(v_free)::text,
+                'avg_price', coalesce(v_avg_price, v_existing.avg_price_at_execution)::text,
+                'amount', v_amount::text,
+                'commission', v_commission::text,
+                'net', v_net::text
+            );
+        end if;
+    end if;
+
+    -- El preu és el del motor de preus en aquest instant, mai el de la petició. now() és l'instant de la
+    -- transacció: tota l'operació fa servir un sol preu (C7). Amb el mercat tancat, és el preu aturat del tancament.
+    select type into v_type from public.assets where id = p_asset_id;
+    v_price := public.asset_price(p_asset_id);
+
+    if v_price is null then
+        raise exception 'Asset not found: %', p_asset_id
+            using errcode = 'P0004';
+    end if;
+
     if v_free < p_units then
         raise exception 'Not enough units: free %, requested %', v_free, p_units
             using errcode = 'P0005';
@@ -414,13 +504,14 @@ begin
     v_net := v_amount - v_commission;
 
     if not public.market_is_open(v_type) then
-        insert into public.orders (user_id, asset_id, side, status, units)
-        values (p_user_id, p_asset_id, 'venda', 'pendent', p_units)
+        insert into public.orders (user_id, asset_id, side, status, units, idempotency_key)
+        values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, p_idempotency_key)
         returning id into v_order_id;
 
         return jsonb_build_object(
             'order_id', v_order_id,
             'status', 'pendent',
+            'replayed', false,
             'price', v_price::text,
             'balance', v_balance::text,
             'units', trunc(v_free - p_units)::text,
@@ -450,11 +541,11 @@ begin
     -- (US6.5) no canvia encara que després el preu de l'actiu sigui un altre.
     insert into public.orders (
         user_id, asset_id, side, status, units, price, amount, commission,
-        total, avg_price_at_execution, executed_at, cash_movement_id
+        total, avg_price_at_execution, executed_at, cash_movement_id, idempotency_key
     )
     values (
         p_user_id, p_asset_id, 'venda', 'executada', p_units, v_price, v_amount,
-        v_commission, v_net, v_avg_price, now(), v_movement_id
+        v_commission, v_net, v_avg_price, now(), v_movement_id, p_idempotency_key
     )
     returning id into v_order_id;
 
@@ -463,6 +554,7 @@ begin
     return jsonb_build_object(
         'order_id', v_order_id,
         'status', 'executada',
+        'replayed', false,
         'price', v_price::text,
         'balance', v_balance::text,
         'units', trunc(v_held - p_units)::text,
@@ -474,5 +566,5 @@ begin
 end;
 $$;
 
-revoke all on function public.sell_asset(uuid, bigint, numeric) from public, anon, authenticated;
-grant execute on function public.sell_asset(uuid, bigint, numeric) to service_role;
+revoke all on function public.sell_asset(uuid, bigint, numeric, uuid) from public, anon, authenticated;
+grant execute on function public.sell_asset(uuid, bigint, numeric, uuid) to service_role;

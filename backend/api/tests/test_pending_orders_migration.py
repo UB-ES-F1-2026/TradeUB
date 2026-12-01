@@ -113,8 +113,8 @@ def test_buy_with_market_closed_reserves_and_stays_pending():
 
     assert "if v_balance - v_reserved < v_total then" in pending
     assert (
-        "insert into public.orders (user_id, asset_id, side, status, units, reserved_amount) "
-        "values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total)" in pending
+        "insert into public.orders (user_id, asset_id, side, status, units, reserved_amount, idempotency_key) "
+        "values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total, p_idempotency_key)" in pending
     )
     # The pending branch returns before any cash movement or position change
     branch = pending[: pending.index("end if; v_balance := public.process_cash_movement(")]
@@ -134,8 +134,8 @@ def test_sell_counts_only_free_units_and_stays_pending():
     # The free-units check comes before both branches, so it also applies with the market open
     assert body.index("if v_free < p_units then") < body.index("if not public.market_is_open(v_type) then")
     assert (
-        "insert into public.orders (user_id, asset_id, side, status, units) "
-        "values (p_user_id, p_asset_id, 'venda', 'pendent', p_units)" in body
+        "insert into public.orders (user_id, asset_id, side, status, units, idempotency_key) "
+        "values (p_user_id, p_asset_id, 'venda', 'pendent', p_units, p_idempotency_key)" in body
     )
     assert "'status', 'pendent'" in body
     assert "'status', 'executada'" in body
@@ -156,6 +156,42 @@ def test_pending_orders_still_reject_another_users_token():
 def test_only_service_role_can_buy_and_sell():
     sql = load_sql()
 
-    for signature in ("public.buy_asset(uuid, bigint, numeric)", "public.sell_asset(uuid, bigint, numeric)"):
+    for signature in ("public.buy_asset(uuid, bigint, numeric, uuid)", "public.sell_asset(uuid, bigint, numeric, uuid)"):
         assert f"revoke all on function {signature} from public, anon, authenticated" in sql
         assert f"grant execute on function {signature} to service_role" in sql
+
+
+def test_old_three_argument_signatures_are_dropped():
+    sql = load_sql()
+
+    for name in ("buy_asset", "sell_asset"):
+        drop = f"drop function if exists public.{name}(uuid, bigint, numeric);"
+        assert drop in sql, name
+        assert sql.index(drop) < sql.index(f"create or replace function public.{name}("), name
+
+
+def test_idempotency_key_is_optional_and_saved():
+    sql = load_sql()
+
+    for name, side in (("buy_asset", "compra"), ("sell_asset", "venda")):
+        body = function(sql, name)
+        assert "p_idempotency_key uuid default null" in body, name
+        # Saved on both the pending and the executed order
+        assert len(re.findall(r"p_idempotency_key ?\) returning id into v_order_id", body)) == 2, name
+        assert f"if v_existing.side <> '{side}' or v_existing.asset_id <> p_asset_id or v_existing.units <> p_units then" in body, name
+
+
+def test_repeated_key_returns_the_same_order_after_locking_the_account():
+    sql = load_sql()
+
+    for name in ("buy_asset", "sell_asset"):
+        body = function(sql, name)
+        lock = "from public.accounts where user_id = p_user_id for update"
+        lookup = "where user_id = p_user_id and idempotency_key = p_idempotency_key"
+        assert body.index(lock) < body.index(lookup), name
+        # The replay returns before pricing, reserving or moving any money
+        replay = body[body.index(lookup) : body.index("'replayed', true")]
+        assert "insert into public.orders" not in replay, name
+        assert "process_cash_movement" not in replay, name
+        assert "'order_id', v_existing.id" in body, name
+        assert "errcode = 'p0006'" in body, name
