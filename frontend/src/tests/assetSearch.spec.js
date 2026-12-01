@@ -18,10 +18,10 @@ const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', price:
 const MSCI = { id: 9, name: 'iShares Core MSCI World', ticker: 'IWDA', type: 'etf', price: 98.75, price_at: AT, daily_change_pct: -0.41, market_open: true }
 const TEF = { id: 11, name: 'Telefónica', ticker: 'TEF', type: 'accio', price: 4.31, price_at: AT, daily_change_pct: 0, market_open: true }
 
-// Fa passar el retard de la cerca (amb rellotge fals, perquè un CI lent no el desquadri) i espera la resposta
+// Espera que passi el retard de la cerca i que arribi la resposta
 async function typeAndWait(wrapper, text) {
   await wrapper.get('[data-test="asset-search"]').setValue(text)
-  await vi.advanceTimersByTimeAsync(SEARCH_DELAY_MS)
+  await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS + 20))
   await flushPromises()
 }
 
@@ -38,12 +38,7 @@ function results(wrapper) {
 describe('AssetSearch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.useFakeTimers()
     setActivePinia(createPinia())
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
   })
 
   it('en obrir-se mostra tot el catàleg amb el tipus traduït', async () => {
