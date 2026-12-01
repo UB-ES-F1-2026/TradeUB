@@ -4,7 +4,7 @@ import { apiGet, ApiError } from '../services/api'
 import { UiAlert, UiBadge, UiButton, UiDialog } from './ui'
 import { ORDER_LOAD_ERROR, orderDetail } from '../utils/orders'
 
-// Detall d'una compra o venda de l'historial (US6.5). S'obre amb l'id de l'ordre de la fila i el tanca el pare
+// Detall d'una compra o venda de l'historial (US6.5), també de les pendents i les rebutjades (US6.6). S'obre amb l'id de l'ordre de la fila i el tanca el pare
 // (orderId a null). Obrir-lo i tancar-lo no canvia de ruta ni toca la llista de l'historial (C5)
 const props = defineProps({
   orderId: { type: String, default: null },
@@ -84,7 +84,7 @@ watch(() => props.orderId, (id) => {
           {{ detail.concept }}
         </p>
         <UiBadge
-          variant="success"
+          :variant="detail.statusVariant"
           data-test="order-status"
         >
           {{ detail.status }}
@@ -160,6 +160,10 @@ watch(() => props.orderId, (id) => {
 }
 .order__headline--up {
   color: var(--tub-green-dark);
+}
+/* Ordre pendent o rebutjada (US6.6): és un import estimat, no s'ha mogut cap diner */
+.order__headline--neutral {
+  color: var(--tub-text-muted);
 }
 .order__concept {
   font-weight: 600;

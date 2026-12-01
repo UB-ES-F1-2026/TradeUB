@@ -133,6 +133,9 @@ const groups = [
         <UiBadge variant="info">
           ETF
         </UiBadge>
+        <UiBadge variant="warning">
+          Pendent
+        </UiBadge>
       </div>
     </section>
 
