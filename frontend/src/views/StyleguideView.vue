@@ -1,8 +1,9 @@
 <script setup>
 import { ref } from 'vue'
-import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiTabs } from '../components/ui'
+import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog, UiTabs } from '../components/ui'
 
 const text = ref('')
+const dialogOpen = ref(false)
 const tab = ref('tots')
 const tabOptions = [
   { value: 'tots', label: 'Tots' },
@@ -327,6 +328,61 @@ const groups = [
       <p class="eyebrow">
         08
       </p>
+      <h2>Pàgina</h2>
+      <p class="sg__lead">
+        <code>UiPage</code>: contenidor de les pantalles amb la barra de navegació, centrat i de 1120 px com a màxim.
+        La capçalera té el títol, igual que l'etiqueta de la barra, i una acció opcional a la dreta.
+      </p>
+      <div class="sg__frame">
+        <UiPage title="Actius">
+          <template #actions>
+            <UiBadge>Preus simulats</UiBadge>
+          </template>
+          <UiCard padding="md">
+            Contingut de la pàgina
+          </UiCard>
+        </UiPage>
+      </div>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        09
+      </p>
+      <h2>Diàleg</h2>
+      <p class="sg__lead">
+        <code>UiDialog</code>: diàleg modal amb el fons fosc de <code>--tub-overlay</code>. Esc i "×" demanen tancar-lo, el
+        focus queda a dins i, en tancar-se, torna al botó que l'ha obert. És la base del PIN i del detall d'una operació.
+      </p>
+      <div class="sg__row">
+        <UiButton
+          variant="secondary"
+          @click="dialogOpen = true"
+        >
+          Obre el diàleg
+        </UiButton>
+      </div>
+      <UiDialog
+        :open="dialogOpen"
+        title="Detall de l'operació"
+        @close="dialogOpen = false"
+      >
+        <p>Contingut del diàleg.</p>
+        <template #footer>
+          <UiButton
+            variant="secondary"
+            @click="dialogOpen = false"
+          >
+            Tanca
+          </UiButton>
+        </template>
+      </UiDialog>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        10
+      </p>
       <h2>Pestanyes</h2>
       <p class="sg__lead">
         <code>UiTabs</code>: tria una opció d'una llista curta, com el tipus d'actiu o el rang d'un gràfic. Les fletxes,
@@ -428,6 +484,11 @@ code {
   flex-wrap: wrap;
   gap: var(--tub-space-3);
   align-items: center;
+}
+.sg__frame {
+  border: 1px dashed var(--tub-border);
+  border-radius: var(--tub-radius-lg);
+  background: var(--tub-bg);
 }
 .sg__card {
   max-width: 460px;
