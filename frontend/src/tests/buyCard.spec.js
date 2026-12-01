@@ -16,7 +16,17 @@ import { useProfileStore } from '../stores/profile'
 import { formatCurrency } from '../utils/currency'
 import BuyCard from '../components/BuyCard.vue'
 
-const ASSET = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', close_price_eur: '10.10' }
+// Fila de la cerca amb el preu en directe (US5.6). 11:37:05 UTC són les 12:37:05 a Madrid
+const ASSET = {
+  id: 7,
+  name: 'Apple Inc.',
+  ticker: 'AAPL',
+  type: 'accio',
+  price: '10.10',
+  price_at: '2026-11-30T11:37:05+00:00',
+  daily_change_pct: 1.07,
+  market_open: true,
+}
 const FAILED = "No s'ha pogut processar la compra. El teu saldo no ha canviat."
 const eur = (amount) => formatCurrency(amount, 'EUR')
 
@@ -66,7 +76,10 @@ describe('BuyCard', () => {
       const { wrapper } = await mountCard()
 
       expect(wrapper.text()).toContain('Apple Inc.')
-      expect(wrapper.text()).toContain(`AAPL · ${eur(10.1)} per unitat`)
+      expect(wrapper.get('[data-test="unit-price-value"]').text()).toBe(eur(10.1))
+      expect(wrapper.get('[data-test="unit-price"]').text()).toContain('per unitat')
+      expect(wrapper.get('[data-test="unit-price-change"]').text().replace(/\s/g, ' ')).toBe('+1,07 %')
+      expect(wrapper.get('[data-test="unit-price-time"]').text()).toBe('12:37:05')
       expect(wrapper.find('[data-test="buy-summary"]').exists()).toBe(false)
     })
 
@@ -80,6 +93,29 @@ describe('BuyCard', () => {
       expect(wrapper.get('[data-test="buy-total"]').text()).toBe(eur(30.61))
       expect(wrapper.get('[data-test="buy-remaining"]').text()).toBe(eur(69.39))
       expect(wrapper.text()).toContain('Cost (3 unitats)')
+    })
+
+    it('quan arriba un preu nou, el preu per unitat, el cost, la comissió i el total es recalculen', async () => {
+      const { wrapper } = await mountCard({ balance: 100 })
+      await typeUnits(wrapper, '3')
+
+      await wrapper.setProps({ asset: { ...ASSET, price: '10.20', price_at: '2026-11-30T11:37:06+00:00' } })
+
+      expect(wrapper.get('[data-test="unit-price-value"]').text()).toBe(eur(10.2))
+      expect(wrapper.get('[data-test="unit-price-time"]').text()).toBe('12:37:06')
+      expect(wrapper.get('[data-test="buy-cost"]').text()).toBe(eur(30.6))
+      expect(wrapper.get('[data-test="buy-commission"]').text()).toBe(eur(0.31))
+      expect(wrapper.get('[data-test="buy-total"]').text()).toBe(eur(30.91))
+      expect(wrapper.get('[data-test="buy-remaining"]').text()).toBe(eur(69.09))
+    })
+
+    it("amb el mercat tancat mostra la lluna i l'hora del tancament", async () => {
+      const { wrapper } = await mountCard()
+
+      await wrapper.setProps({ asset: { ...ASSET, price_at: '2026-11-27T21:59:59+00:00', market_open: false } })
+
+      expect(wrapper.get('[data-test="unit-price"] [data-test="market-closed"]').text()).toBe('Mercat tancat · 23:00')
+      expect(wrapper.find('[data-test="unit-price-time"]').exists()).toBe(false)
     })
 
     it('sense saldo suficient avisa, desactiva "Continua" i no mostra el saldo restant', async () => {

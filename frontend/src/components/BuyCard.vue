@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
 import PinDialog from './PinDialog.vue'
+import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
 import { assetTypeLabel } from '../utils/assets'
 import { formatCurrency } from '../utils/currency'
@@ -18,9 +19,10 @@ import { insufficientBalanceError } from '../utils/withdrawal'
 
 // Targeta "Comprar" (US6.1): s'obre des d'un resultat de la cerca. L'usuari tria les unitats, veu el cost, la
 // comissió, el total i el saldo que li quedarà, i confirma amb el PIN. El càlcul d'aquí és només la revisió: el
-// cobrament el fa el backend amb el preu del catàleg. Si la compra va bé, la targeta es tanca sense missatge d'èxit
+// cobrament el fa el backend amb el seu preu en confirmar (US5.6). Si la compra va bé, la targeta es tanca sense missatge d'èxit
 const props = defineProps({
-  // Actiu de GET /assets: id, name, ticker, type i close_price_eur
+  // Fila de la cerca amb el preu en directe (US5.6): id, name, ticker, type, price, price_at, daily_change_pct i
+  // market_open. Actius la torna a passar a cada actualització, i la revisió es recalcula amb el preu nou
   asset: { type: Object, required: true },
 })
 const emit = defineEmits(['close'])
@@ -50,10 +52,13 @@ const unitsFieldError = computed(() => {
   return submitted.value ? unitsError(unitsInput.value) : ''
 })
 
+// Sense preu (no hauria de passar) no hi ha revisió
+const hasPrice = computed(() => Number.isFinite(Number.parseFloat(props.asset.price)))
+
 // Amb unitats vàlides es mostra la revisió. Amb el saldo desconegut no es bloqueja: ho comprova el backend
 const quote = computed(() => {
-  if (units.value === null) return null
-  return buyQuote(units.value, props.asset.close_price_eur, account.hasBalance ? account.balance : null)
+  if (units.value === null || !hasPrice.value) return null
+  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.balance : null)
 })
 
 const insufficientMessage = computed(() => {
@@ -123,11 +128,12 @@ function showBuyError(e) {
         <p class="buy__name">
           {{ asset.name }}
         </p>
-        <p class="buy__muted tabular">
-          {{ asset.ticker }} · {{ format(Number(asset.close_price_eur)) }} per unitat
+        <p class="buy__muted buy__ticker">
+          <span class="tabular">{{ asset.ticker }}</span> ·
+          <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
         </p>
       </div>
-      <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
+      <UnitPrice :asset="asset" />
     </div>
 
     <UiAlert
@@ -267,6 +273,12 @@ function showBuyError(e) {
 }
 .buy__muted {
   color: var(--tub-text-muted);
+}
+.buy__ticker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tub-space-2);
 }
 .buy__summary {
   display: grid;

@@ -20,7 +20,8 @@ async function mountActius() {
   return wrapper
 }
 
-const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', close_price_eur: '10.10' }
+const AT = '2026-11-30T11:37:05+00:00'
+const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', price: '10.10', price_at: AT, daily_change_pct: 1.07, market_open: true }
 
 // Usuari verificat amb 3 unitats d'Apple
 function mockVerifiedUser() {
@@ -88,6 +89,24 @@ describe('ActiusView', () => {
     wrapper.findComponent({ name: 'SellCard' }).vm.$emit('close')
     await flushPromises()
     expect(wrapper.findComponent({ name: 'SellCard' }).exists()).toBe(false)
+  })
+
+  // US5.6: la targeta fa servir el preu en directe de la mateixa consulta que la llista
+  it('la targeta oberta rep el preu nou de la cerca i el cercador en segueix l\'actiu', async () => {
+    mockVerifiedUser()
+    const wrapper = await mountActius()
+    const search = wrapper.findComponent({ name: 'AssetSearch' })
+    expect(search.props('follow')).toBe(null)
+
+    search.vm.$emit('select', APPLE)
+    await flushPromises()
+    expect(search.props('follow')).toBe(7)
+
+    const later = { price: '10.25', price_at: '2026-11-30T11:37:06+00:00', daily_change_pct: 1.2, market_open: true }
+    search.vm.$emit('quotes', { 7: later, 9: { ...later, price: '5.00' } })
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'BuyCard' }).props('asset')).toEqual({ ...APPLE, ...later })
   })
 
   it("ja no mostra el saldo ni l'avís de verificació", async () => {
