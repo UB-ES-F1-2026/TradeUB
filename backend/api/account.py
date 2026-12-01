@@ -16,6 +16,7 @@ from core.cash_movements import (
     process_cash_movement,
 )
 from core.iban import mask_iban
+from core.orders import pending_reservations
 from core.profiles import IBAN_COLUMN, get_own_profile
 
 from .deps import (
@@ -33,7 +34,18 @@ def get_balance(
     user=Depends(require_verified_user),
     db: Client = Depends(get_user_client),
 ):
-    """Retorna el saldo simulat del compte virtual de l'usuari verificat (US2.4)."""
+    """Retorna el saldo simulat del compte virtual de l'usuari verificat (US2.4).
+
+    Amb el saldo reservat per les compres pendents i el disponible (US6.6).
+
+    Returns:
+        ``balance``, ``currency``, ``updated_at``, ``reserved`` i
+        ``available`` (``balance`` − ``reserved``).
+
+    Raises:
+        HTTPException: 403 si l'usuari no està verificat, 404 si no té compte
+            i 500 si no es pot llegir el saldo o les reserves.
+    """
     try:
         response = (
             db.table("accounts")
@@ -41,13 +53,19 @@ def get_balance(
             .eq("user_id", user["sub"])
             .execute()
         )
+        if not response.data:
+            raise HTTPException(status_code=404, detail="Compte no trobat")
+        reserved, _ = pending_reservations(db, user["sub"])
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'ha pogut recuperar el saldo"
         ) from e
-    if not response.data:
-        raise HTTPException(status_code=404, detail="Compte no trobat")
-    return response.data[0]
+    account = response.data[0]
+    return {
+        **account,
+        "reserved": reserved,
+        "available": Decimal(str(account["balance"])) - reserved,
+    }
 
 
 @router.get("/positions")
@@ -62,9 +80,10 @@ def list_positions(
     ``positions`` tampoc deixa llegir les d'un altre usuari.
 
     Returns:
-        Llista de ``{"asset_id", "units"}``. ``units`` és un enter: les
-        posicions només admeten unitats enteres (#126). Sense posicions,
-        llista buida.
+        Llista de ``{"asset_id", "units", "available_units"}``. ``units`` és
+        un enter: les posicions només admeten unitats enteres (#126).
+        ``available_units`` són les unitats lliures, sense les de les vendes
+        pendents (US6.6). Sense posicions, llista buida.
 
     Raises:
         HTTPException: 403 si l'usuari no està verificat i 500 si no es poden
@@ -77,15 +96,23 @@ def list_positions(
             .eq("user_id", user["sub"])
             .execute()
         )
+        _, pending_units = pending_reservations(db, user["sub"]) if response.data else (None, {})
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'han pogut recuperar les posicions"
         ) from e
     # PostgREST retorna el numeric com a número o com a text ("3.00000000")
-    return [
-        {"asset_id": row["asset_id"], "units": int(Decimal(str(row["units"])))}
-        for row in response.data
-    ]
+    positions = []
+    for row in response.data:
+        units = Decimal(str(row["units"]))
+        positions.append(
+            {
+                "asset_id": row["asset_id"],
+                "units": int(units),
+                "available_units": int(units - pending_units.get(row["asset_id"], 0)),
+            }
+        )
+    return positions
 
 
 # Límits de cada ingrés (US3.2)
@@ -212,37 +239,33 @@ def _insufficient_balance_message(admin: Client, user: dict, data: Withdrawal) -
     """Missatge de saldo insuficient amb l'import que falta.
 
     La funció ja ha rebutjat la retirada; el saldo es torna a llegir només per
-    calcular quant falta. Si entremig ha entrat un ingrés i ja no faltaria
-    res, es mostra el mínim (0,01 €) en lloc d'un import negatiu.
+    calcular quant falta. Es compara amb el saldo disponible, sense les
+    reserves de les compres pendents (US6.6), que és el que comprova la
+    funció. Si entremig ha entrat un ingrés i ja no faltaria res, es mostra el
+    mínim (0,01 €) en lloc d'un import negatiu.
 
     Raises:
-        HTTPException: 500 si no es pot llegir el saldo.
+        HTTPException: 500 si no es pot llegir el saldo o les reserves.
     """
     try:
         current = get_account_balance(admin, user["sub"])
+        if current is None:
+            raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR)
+        reserved, _ = pending_reservations(admin, user["sub"])
     except PostgrestAPIError as e:
         raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR) from e
-    if current is None:
-        raise HTTPException(status_code=500, detail=WITHDRAWAL_ERROR)
-    missing = max(data.amount - current, Decimal("0.01"))
+    missing = max(data.amount - (current - reserved), Decimal("0.01"))
     return INSUFFICIENT_BALANCE_ERROR.format(missing=format_euros(missing))
 
 
 MOVEMENTS_PAGE_SIZE = 20
-MOVEMENTS_COLUMNS = "*, orders(id, units, assets(ticker))"
-
-
-def movement_order(row: dict) -> dict | None:
-    """Ordre de compra o venda (US6.5) enllaçada al moviment, si en té.
-
-    ``cash_movement_id`` és únic a ``orders``, així que PostgREST retorna
-    l'embed com un objecte o null. Si mai arribés com a llista, se'n pren la
-    primera fila.
-    """
-    order = row.get("orders")
-    if isinstance(order, list):
-        return order[0] if order else None
-    return order
+# Vista de supabase/migrations/20261201140000_pending_orders.sql: els moviments
+# amb la seva ordre (US6.5) i les ordres que encara no tenen moviment, pendents
+# o rebutjades (US6.6)
+MOVEMENTS_VIEW = "account_history"
+MOVEMENTS_COLUMNS = (
+    "id, created_at, type, amount, balance_after, iban_masked, order_id, status, units, ticker"
+)
 
 
 def format_units(units) -> str:
@@ -255,8 +278,9 @@ def movement_concept(row: dict) -> str:
 
     La retirada mostra l'IBAN emmascarat que #116 desa al moviment, perquè el
     concepte no canviï si l'usuari canvia d'IBAN més endavant. La compra i la
-    venda amb ordre (US6.5) mostren les unitats i el ticker de l'actiu; les
-    anteriors a US6.5 no tenen ordre i mantenen el concepte genèric.
+    venda amb ordre (US6.5), també les pendents i les rebutjades (US6.6),
+    mostren les unitats i el ticker de l'actiu; les anteriors a US6.5 no tenen
+    ordre i mantenen el concepte genèric.
     """
     if row["type"] == DEPOSIT:
         return "Ingrés de diners"
@@ -264,11 +288,9 @@ def movement_concept(row: dict) -> str:
         iban = row.get("iban_masked")
         return f"Retirada a ES•• {iban[-4:]}" if iban else "Retirada de diners"
     if row["type"] in (BUY, SELL):
-        order = movement_order(row)
         label = "Compra" if row["type"] == BUY else "Venda"
-        if order:
-            ticker = order["assets"]["ticker"]
-            return f"{label} de {format_units(order['units'])} {ticker}"
+        if row.get("order_id") and row.get("ticker"):
+            return f"{label} de {format_units(row['units'])} {row['ticker']}"
         return f"{label} d'actius"
     return "Moviment d'efectiu"
 
@@ -287,14 +309,18 @@ def list_movements(
 ):
     """Historial de moviments d'efectiu de l'usuari verificat (US3.5).
 
-    Del més nou al més antic. ``from`` i ``to`` són dates incloses i es poden
-    combinar amb ``type``.
+    Inclou les ordres que encara no tenen moviment (US6.6): primer les
+    pendents i després la resta, del més nou al més antic. ``from`` i ``to``
+    són dates incloses i es poden combinar amb ``type``, i s'apliquen també a
+    les ordres.
 
     Returns:
         ``{"movements": [...], "has_more": bool}``. Cada moviment té
         ``id``, ``created_at``, ``concept``, ``amount``, ``type``,
-        ``balance_after`` i ``order_id`` (null si no és d'una compra o venda
-        amb ordre).
+        ``balance_after``, ``order_id`` (null si no és d'una compra o venda
+        amb ordre) i ``status`` ('executada', 'pendent' o 'rebutjada'). Una
+        ordre pendent o rebutjada té ``balance_after`` null i, com a
+        ``amount``, el total estimat.
 
     Raises:
         HTTPException: 422 si ``from`` és posterior a ``to``, 403 si l'usuari
@@ -306,12 +332,10 @@ def list_movements(
             detail="La data d'inici no pot ser posterior a la data de fi.",
         )
 
-    # select("*") i no les columnes: iban_masked l'afegeix #116 i, mentre no
-    # existeixi, demanar-la faria fallar la consulta. L'ordre de cada moviment
-    # (US6.5) arriba amb un embed per la FK cash_movement_id, sense una
-    # consulta per fila.
+    # Una sola consulta a la vista, que ja porta l'ordre i el ticker de cada
+    # fila. Amb el client de l'usuari: la vista aplica el RLS de cada taula.
     query = (
-        db.table("cash_movements")
+        db.table(MOVEMENTS_VIEW)
         .select(MOVEMENTS_COLUMNS)
         .eq("user_id", user["sub"])
     )
@@ -331,7 +355,9 @@ def list_movements(
     try:
         # Es demana una fila de més per saber si hi ha pàgina següent.
         response = (
-            query.order("created_at", desc=True)
+            # Les pendents primer (US6.6), després per data
+            query.order("is_pending", desc=True)
+            .order("created_at", desc=True)
             # Desempat perquè dues files amb la mateixa data no canviïn de pàgina
             .order("id", desc=True)
             .range(offset, offset + limit)
@@ -352,7 +378,8 @@ def list_movements(
                 "amount": row["amount"],
                 "type": row["type"],
                 "balance_after": row["balance_after"],
-                "order_id": (movement_order(row) or {}).get("id"),
+                "order_id": row.get("order_id"),
+                "status": row.get("status"),
             }
             for row in rows[:limit]
         ],

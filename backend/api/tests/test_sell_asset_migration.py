@@ -60,7 +60,9 @@ def test_locks_account_before_position():
 def test_cannot_sell_more_units_than_held():
     sql = load_current_function()
 
-    assert "if not found or v_held < p_units then" in sql
+    # Since US6.6 the limit is the free units: those held minus pending sells
+    assert "v_free := coalesce(v_held, 0) - v_pending_units" in sql
+    assert "if v_free < p_units then" in sql
     assert "errcode = 'p0005'" in sql
 
 
@@ -103,6 +105,7 @@ def test_returns_order_id_and_price():
 def test_only_service_role_can_execute():
     sql = load_current_function()
 
-    signature = "public.sell_asset(uuid, bigint, numeric)"
+    # Since US6.6 it also takes the idempotency key
+    signature = "public.sell_asset(uuid, bigint, numeric, uuid)"
     assert f"revoke all on function {signature} from public, anon, authenticated" in sql
     assert f"grant execute on function {signature} to service_role" in sql

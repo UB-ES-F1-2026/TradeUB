@@ -99,6 +99,7 @@ def test_returns_order_id_and_price():
 def test_only_service_role_can_execute():
     sql = load_current_function()
 
-    signature = "public.buy_asset(uuid, bigint, numeric)"
+    # Since US6.6 it also takes the idempotency key
+    signature = "public.buy_asset(uuid, bigint, numeric, uuid)"
     assert f"revoke all on function {signature} from public, anon, authenticated" in sql
     assert f"grant execute on function {signature} to service_role" in sql

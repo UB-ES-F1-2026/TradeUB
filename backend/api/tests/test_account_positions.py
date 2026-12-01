@@ -5,6 +5,8 @@ require_verified_user a test_identity_verification.py; aquí només es
 comprova que l'endpoint està protegit i el seu cos.
 """
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import Depends
 from supabase import PostgrestAPIError
@@ -43,14 +45,17 @@ def test_unverified_user_returns_403(client, make_token, fake_profile):
 
 
 @pytest.mark.usefixtures("verified")
-def test_returns_positions_of_token_subject(client, make_token, fake_profile):
-    """Retorna l'actiu i les unitats enteres, filtrades pel sub del token."""
-    fake_db = fake_profile(
-        rows=[
-            {"asset_id": 7, "units": 3},
-            # PostgREST pot retornar el numeric com a text
-            {"asset_id": 12, "units": "10.00000000"},
-        ]
+def test_returns_positions_of_token_subject(client, make_token, fake_tables):
+    """Retorna l'actiu i les unitats enteres, filtrades pel sub del token.
+    Sense vendes pendents, totes les unitats són lliures."""
+    fake_db = fake_tables(
+        {
+            "positions": [
+                {"asset_id": 7, "units": 3},
+                # PostgREST pot retornar el numeric com a text
+                {"asset_id": 12, "units": "10.00000000"},
+            ]
+        }
     )
 
     token = make_token(sub=SUBJECT)
@@ -58,11 +63,34 @@ def test_returns_positions_of_token_subject(client, make_token, fake_profile):
 
     assert response.status_code == 200
     assert response.json() == [
-        {"asset_id": 7, "units": 3},
-        {"asset_id": 12, "units": 10},
+        {"asset_id": 7, "units": 3, "available_units": 3},
+        {"asset_id": 12, "units": 10, "available_units": 10},
     ]
-    assert fake_db.table_name == "positions"
-    assert fake_db.eq_args == ("user_id", SUBJECT)
+    assert fake_db.eq_args["positions"] == [("user_id", SUBJECT)]
+
+
+@pytest.mark.usefixtures("verified")
+def test_pending_sells_take_units_out_of_the_available_ones(client, make_token, fake_tables):
+    """Les vendes pendents (US6.6) comprometen unitats; les compres pendents no
+    en sumen fins que s'executen."""
+    fake_tables(
+        {
+            "positions": [{"asset_id": 7, "units": 5}, {"asset_id": 12, "units": 2}],
+            "orders": [
+                {"side": "venda", "asset_id": 7, "units": "2.00000000", "reserved_amount": None},
+                {"side": "venda", "asset_id": 7, "units": 1, "reserved_amount": None},
+                {"side": "compra", "asset_id": 12, "units": 4, "reserved_amount": "50.00"},
+            ],
+        }
+    )
+
+    token = make_token(sub=SUBJECT)
+    body = client.get(ENDPOINT, headers={"Authorization": f"Bearer {token}"}).json()
+
+    assert body == [
+        {"asset_id": 7, "units": 5, "available_units": 2},
+        {"asset_id": 12, "units": 2, "available_units": 2},
+    ]
 
 
 @pytest.mark.usefixtures("verified")
@@ -94,3 +122,43 @@ def test_postgrest_error_returns_500(client, make_token, fake_profile):
 
     assert response.status_code == 500
     assert response.json()["detail"] == "No s'han pogut recuperar les posicions"
+
+
+class FakeTablesClient:
+    """Client de l'usuari amb una llista de files per taula (US6.6: el saldo i
+    les posicions també llegeixen les ordres pendents). Guarda els filtres
+    eq() de cada taula."""
+
+    def __init__(self, tables, error=None):
+        self.tables = tables
+        self.error = error
+        self.eq_args = {}
+        self._table = None
+
+    def table(self, name):
+        self._table = name
+        self.eq_args.setdefault(name, [])
+        return self
+
+    def select(self, *columns):
+        return self
+
+    def eq(self, column, value):
+        self.eq_args[self._table].append((column, value))
+        return self
+
+    def execute(self):
+        if self.error is not None:
+            raise self.error
+        return SimpleNamespace(data=self.tables.get(self._table, []))
+
+
+@pytest.fixture
+def fake_tables():
+    def install(tables, error=None):
+        fake = FakeTablesClient(tables, error)
+        main.app.dependency_overrides[deps.get_user_client] = lambda: fake
+        return fake
+
+    yield install
+    main.app.dependency_overrides.clear()
