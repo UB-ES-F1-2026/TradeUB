@@ -16,7 +16,17 @@ import { useProfileStore } from '../stores/profile'
 import { formatCurrency } from '../utils/currency'
 import SellCard from '../components/SellCard.vue'
 
-const ASSET = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', close_price_eur: '10.10' }
+// Fila de la cerca amb el preu en directe (US5.6). 11:37:05 UTC són les 12:37:05 a Madrid
+const ASSET = {
+  id: 7,
+  name: 'Apple Inc.',
+  ticker: 'AAPL',
+  type: 'accio',
+  price: '10.10',
+  price_at: '2026-11-30T11:37:05+00:00',
+  daily_change_pct: 1.07,
+  market_open: true,
+}
 const FAILED = "No s'ha pogut processar la venda. El teu saldo no ha canviat."
 const NOT_ENOUGH = "No tens prou unitats d'aquest actiu per vendre."
 const eur = (amount) => formatCurrency(amount, 'EUR')
@@ -69,7 +79,10 @@ describe('SellCard', () => {
       const { wrapper } = await mountCard({ held: 5 })
 
       expect(wrapper.text()).toContain('Apple Inc.')
-      expect(wrapper.text()).toContain(`AAPL · ${eur(10.1)} per unitat`)
+      expect(wrapper.get('[data-test="unit-price-value"]').text()).toBe(eur(10.1))
+      expect(wrapper.get('[data-test="unit-price"]').text()).toContain('per unitat')
+      expect(wrapper.get('[data-test="unit-price-change"]').text().replace(/\s/g, ' ')).toBe('+1,07 %')
+      expect(wrapper.get('[data-test="unit-price-time"]').text()).toBe('12:37:05')
       expect(wrapper.text()).toContain('Tens 5 unitats.')
       expect(wrapper.find('[data-test="sell-summary"]').exists()).toBe(false)
     })
@@ -83,6 +96,18 @@ describe('SellCard', () => {
       expect(wrapper.get('[data-test="sell-commission"]').text()).toBe(`−${eur(0.31)}`)
       expect(wrapper.get('[data-test="sell-net"]').text()).toBe(eur(29.99))
       expect(wrapper.text()).toContain('Import (3 unitats)')
+    })
+
+    it("quan arriba un preu nou, l'import, la comissió i l'import net es recalculen", async () => {
+      const { wrapper } = await mountCard()
+      await typeUnits(wrapper, '3')
+
+      await wrapper.setProps({ asset: { ...ASSET, price: '10.00', price_at: '2026-11-30T11:37:06+00:00' } })
+
+      expect(wrapper.get('[data-test="unit-price-value"]').text()).toBe(eur(10))
+      expect(wrapper.get('[data-test="sell-amount"]').text()).toBe(eur(30))
+      expect(wrapper.get('[data-test="sell-commission"]').text()).toBe(`−${eur(0.3)}`)
+      expect(wrapper.get('[data-test="sell-net"]').text()).toBe(eur(29.7))
     })
 
     it('amb més unitats de les que es tenen avisa, desactiva "Continua" i no mostra la revisió', async () => {

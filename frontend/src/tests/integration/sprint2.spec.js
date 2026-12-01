@@ -392,9 +392,9 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
   })
 
   it('cada resultat mostra el preu, la variació amb signe i color i la data', async () => {
-    Object.assign(backend.catalog[1], { close_price_eur: 182.5, daily_change_pct: 1.25, price_date: '2026-11-20' })
-    Object.assign(backend.catalog[0], { close_price_eur: 410, daily_change_pct: -0.5, price_date: '2026-11-20' })
-    Object.assign(backend.catalog[2], { close_price_eur: 99.1, daily_change_pct: 0, price_date: '2026-11-20' })
+    Object.assign(backend.catalog[1], { price: 182.5, daily_change_pct: 1.25, price_at: '2026-11-20T11:37:05+00:00', market_open: true })
+    Object.assign(backend.catalog[0], { price: 410, daily_change_pct: -0.5, price_at: '2026-11-20T11:37:05+00:00', market_open: true })
+    Object.assign(backend.catalog[2], { price: 99.1, daily_change_pct: 0, price_at: '2026-11-20T11:37:05+00:00', market_open: true })
     await mountAt('/actius')
 
     await vi.waitFor(() => expect(names()).toHaveLength(3))
@@ -402,7 +402,7 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     expect(text(apple.get('[data-test="asset-price"]'))).toBe('182,50 €')
     expect(text(apple.get('[data-test="asset-change"]'))).toBe('+1,25 %')
     expect(apple.get('[data-test="asset-change"]').classes()).toContain('assets__change--up')
-    expect(apple.get('[data-test="asset-date"]').text()).toBe('20/11/2026')
+    expect(apple.get('[data-test="asset-time"]').text()).toBe('12:37:05')
     expect(text(msft.get('[data-test="asset-change"]'))).toBe('−0,50 %')
     expect(msft.get('[data-test="asset-change"]').classes()).toContain('assets__change--down')
     expect(text(ishares.get('[data-test="asset-change"]'))).toBe('0,00 %')
@@ -417,6 +417,6 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     const apple = wrapper.findAll('[data-test="asset-result"]')[0]
     expect(apple.get('[data-test="asset-price"]').text()).toBe('No disponible')
     expect(apple.get('[data-test="asset-change"]').text()).toBe('No disponible')
-    expect(apple.get('[data-test="asset-date"]').text()).toBe('No disponible')
+    expect(apple.get('[data-test="asset-time"]').text()).toBe('No disponible')
   })
 })
