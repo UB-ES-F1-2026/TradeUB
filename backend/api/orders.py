@@ -1,7 +1,8 @@
+from decimal import Decimal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from supabase import Client, PostgrestAPIError
 
 from core.orders import (
@@ -10,12 +11,14 @@ from core.orders import (
     INSUFFICIENT_BALANCE_CODE,
     INSUFFICIENT_UNITS_CODE,
     INVALID_UNITS_CODE,
+    MIN_AMOUNT_CODE,
     ORDER_NOT_FOUND_CODE,
     ORDER_NOT_PENDING_CODE,
     buy_asset,
     cancel_order,
     execute_due_orders,
     sell_asset,
+    units_text,
 )
 
 from .deps import (
@@ -29,7 +32,11 @@ router = APIRouter()
 
 INSUFFICIENT_BALANCE_ERROR = "No tens saldo suficient per fer aquesta compra."
 ASSET_NOT_FOUND_ERROR = "Actiu no trobat"
-INVALID_UNITS_ERROR = "Les unitats han de ser un nombre enter positiu."
+INVALID_UNITS_ERROR = "Les unitats han de ser un nombre positiu."
+# US14.1 (#217): fraccions i ordres per import
+UNITS_DECIMALS_ERROR = "Les unitats admeten 8 decimals com a màxim."
+MIN_AMOUNT_ERROR = "L'import mínim és d'1 €."
+AMOUNT_DECIMALS_ERROR = "L'import admet 2 decimals com a màxim."
 BUY_ERROR = "No s'ha pogut processar la compra. El teu saldo no ha canviat."
 INSUFFICIENT_UNITS_ERROR = "No tens prou unitats d'aquest actiu per vendre."
 SELL_ERROR = "No s'ha pogut processar la venda. El teu saldo no ha canviat."
@@ -68,15 +75,60 @@ def require_idempotency_key(
         raise HTTPException(status_code=400, detail=IDEMPOTENCY_KEY_ERROR) from e
 
 
-class BuyOrder(BaseModel):
-    """Actiu i unitats de la compra.
+MIN_AMOUNT = Decimal(1)
+MAX_UNITS_DECIMALS = 8
+MAX_AMOUNT_DECIMALS = 2
 
-    Només s'admeten unitats enteres (#126): un valor decimal com 1.5 o un
-    nombre <= 0 retornen el 422 de Pydantic.
+
+def _decimals(value: Decimal) -> int:
+    """Decimals significatius: 2 per a "1.25", 0 per a "1.000" o "100"."""
+    return max(-value.normalize().as_tuple().exponent, 0)
+
+
+class OrderRequest(BaseModel):
+    """Actiu i mida d'una compra o una venda (US14.1).
+
+    La mida són les ``units`` (fins a 8 decimals) o bé l'``amount`` en euros
+    (fins a 2 decimals), mai tots dos. Tots dos són ``Decimal``: el frontend
+    els envia com a text perquè no passin per un float. Si arriben tots dos o
+    cap, és un error del client i es retorna el 422 de Pydantic. Els límits
+    es comproven a ``check_order_size``, amb els missatges en català.
     """
 
     asset_id: int = Field(gt=0)
-    units: int = Field(gt=0)
+    units: Decimal | None = None
+    amount: Decimal | None = None
+
+    @model_validator(mode="after")
+    def units_or_amount(self):
+        if (self.units is None) == (self.amount is None):
+            raise ValueError("Cal indicar les unitats o l'import, però no tots dos.")
+        return self
+
+
+def check_order_size(data: OrderRequest) -> None:
+    """Comprova les unitats o l'import abans de cridar la base de dades.
+
+    El mínim d'1 € en mode Unitats depèn del preu, que només coneix Postgres:
+    allà es comprova (P0009), i aquí només l'import demanat.
+
+    Raises:
+        HTTPException: 422 amb el missatge de l'error.
+    """
+    if data.units is not None:
+        if data.units <= 0:
+            raise HTTPException(status_code=422, detail=INVALID_UNITS_ERROR)
+        if _decimals(data.units) > MAX_UNITS_DECIMALS:
+            raise HTTPException(status_code=422, detail=UNITS_DECIMALS_ERROR)
+    else:
+        if data.amount < MIN_AMOUNT:
+            raise HTTPException(status_code=422, detail=MIN_AMOUNT_ERROR)
+        if _decimals(data.amount) > MAX_AMOUNT_DECIMALS:
+            raise HTTPException(status_code=422, detail=AMOUNT_DECIMALS_ERROR)
+
+
+class BuyOrder(OrderRequest):
+    """Actiu i unitats o import de la compra."""
 
 
 @router.post("/buy", status_code=status.HTTP_201_CREATED)
@@ -87,9 +139,11 @@ def create_buy_order(
     user=Depends(require_pin),
     admin: Client = Depends(get_admin_client),
 ):
-    """Compra unitats d'un actiu simulat (US6.1).
+    """Compra unitats d'un actiu simulat (US6.1), o per import (US14.1).
 
-    Demana el PIN, que ja inclou la comprovació d'usuari verificat. El cost,
+    Demana el PIN, que ja inclou la comprovació d'usuari verificat. Amb un
+    ``amount``, les unitats són trunc(import / preu, 8) amb el preu del
+    servidor, i el cost pot quedar un cèntim per sota de l'import. El cost,
     la comissió (el mínim entre l'1% del cost i 1 €), el moviment de compra i
     la posició es calculen i es desen alhora amb ``buy_asset``. Amb el mercat
     tancat, l'ordre queda pendent i reserva el total estimat del saldo
@@ -98,19 +152,26 @@ def create_buy_order(
 
     Returns:
         L'``order_id`` de l'ordre, l'``status`` ('executada' o 'pendent'),
-        ``replayed`` i el ``price`` aplicat; ``balance``, ``units`` i
-        ``avg_price`` després de la compra, i el ``cost``, la ``commission`` i
-        el ``total`` cobrat. En una pendent, els imports són els estimats.
+        ``replayed``, el ``price`` aplicat i ``order_units`` (les unitats
+        comprades); ``balance``, ``units`` (les de la posició) i ``avg_price``
+        després de la compra, i el ``cost``, la ``commission`` i el ``total``
+        cobrat. Les unitats són text ("0.0125"), perquè un float JSON les
+        podria escriure com a 1e-08. En una pendent, els imports són els
+        estimats.
 
     Raises:
         HTTPException: 400 si falta la clau d'idempotència, 403 si falta el
             PIN o l'usuari no està verificat, 404 si l'actiu no existeix, 409
-            si la clau és d'una altra operació, 422 si les unitats no són
-            vàlides o no hi ha saldo disponible, i 500 si la base de dades no
-            l'ha pogut processar (no es desa cap canvi).
+            si la clau és d'una altra operació, 422 si les unitats o l'import
+            no són vàlids, si la compra no arriba a 1 € o si no hi ha saldo
+            disponible, i 500 si la base de dades no l'ha pogut processar (no
+            es desa cap canvi).
     """
+    check_order_size(data)
     try:
-        return buy_asset(admin, user["sub"], data.asset_id, data.units, idempotency_key)
+        return buy_asset(
+            admin, user["sub"], data.asset_id, data.units, data.amount, idempotency_key
+        )
     except PostgrestAPIError as e:
         if e.code == INSUFFICIENT_BALANCE_CODE:
             raise HTTPException(
@@ -120,20 +181,15 @@ def create_buy_order(
             raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND_ERROR) from e
         if e.code == INVALID_UNITS_CODE:
             raise HTTPException(status_code=422, detail=INVALID_UNITS_ERROR) from e
+        if e.code == MIN_AMOUNT_CODE:
+            raise HTTPException(status_code=422, detail=MIN_AMOUNT_ERROR) from e
         if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
             raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
         raise HTTPException(status_code=500, detail=BUY_ERROR) from e
 
 
-class SellOrder(BaseModel):
-    """Actiu i unitats de la venda.
-
-    Només s'admeten unitats enteres (#128): un valor decimal com 1.5 o un
-    nombre <= 0 retornen el 422 de Pydantic.
-    """
-
-    asset_id: int = Field(gt=0)
-    units: int = Field(gt=0)
+class SellOrder(OrderRequest):
+    """Actiu i unitats o import de la venda."""
 
 
 @router.post("/sell", status_code=status.HTTP_201_CREATED)
@@ -144,31 +200,39 @@ def create_sell_order(
     user=Depends(require_pin),
     admin: Client = Depends(get_admin_client),
 ):
-    """Ven unitats d'una posició (US6.2).
+    """Ven unitats d'una posició (US6.2), o per import (US14.1).
 
     Demana el PIN, que ja inclou la comprovació d'usuari verificat. L'import,
     la comissió (el mínim entre l'1% de l'import i 1 €), el moviment de venda
     i la posició es calculen i es desen alhora amb ``sell_asset``. Si es venen
     totes les unitats, la posició s'esborra. Només es poden vendre les unitats
     lliures: amb el mercat tancat, l'ordre queda pendent i les reserva (US6.6).
-    Una petició amb una clau ja feta servir torna la mateixa ordre.
+    Una petició amb una clau ja feta servir torna la mateixa ordre. La venda
+    ha de ser d'1 € com a mínim, llevat que es venguin totes les unitats
+    lliures ("Ven-ho tot"); aleshores només cal que l'import cobreixi la
+    comissió.
 
     Returns:
-        L'``order_id`` de l'ordre, l'``status``, ``replayed`` i el ``price``
-        aplicat; ``balance``, ``units`` (les lliures que queden, 0 si s'ha
-        venut tot) i ``avg_price`` després de la venda, i l'``amount`` brut,
-        la ``commission`` i l'import ``net`` ingressat. En una pendent, els
-        imports són els estimats.
+        L'``order_id`` de l'ordre, l'``status``, ``replayed``, el ``price``
+        aplicat i ``order_units`` (les unitats venudes); ``balance``, ``units``
+        (les lliures que queden, "0" si s'ha venut tot) i ``avg_price``
+        després de la venda, i l'``amount`` brut, la ``commission`` i l'import
+        ``net`` ingressat. Les unitats són text. En una pendent, els imports
+        són els estimats.
 
     Raises:
         HTTPException: 400 si falta la clau d'idempotència, 403 si falta el
             PIN o l'usuari no està verificat, 404 si l'actiu no existeix, 409
-            si la clau és d'una altra operació, 422 si les unitats no són
-            vàlides o l'usuari no en té prou de lliures, i 500 si la base de
-            dades no l'ha pogut processar (no es desa cap canvi).
+            si la clau és d'una altra operació, 422 si les unitats o l'import
+            no són vàlids, si la venda no arriba al mínim o si l'usuari no té
+            prou unitats lliures, i 500 si la base de dades no l'ha pogut
+            processar (no es desa cap canvi).
     """
+    check_order_size(data)
     try:
-        return sell_asset(admin, user["sub"], data.asset_id, data.units, idempotency_key)
+        return sell_asset(
+            admin, user["sub"], data.asset_id, data.units, data.amount, idempotency_key
+        )
     except PostgrestAPIError as e:
         if e.code == INSUFFICIENT_UNITS_CODE:
             raise HTTPException(
@@ -178,6 +242,8 @@ def create_sell_order(
             raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND_ERROR) from e
         if e.code == INVALID_UNITS_CODE:
             raise HTTPException(status_code=422, detail=INVALID_UNITS_ERROR) from e
+        if e.code == MIN_AMOUNT_CODE:
+            raise HTTPException(status_code=422, detail=MIN_AMOUNT_ERROR) from e
         if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
             raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
         raise HTTPException(status_code=500, detail=SELL_ERROR) from e
@@ -208,9 +274,10 @@ def get_order(
 
     Returns:
         ``id``, ``side``, ``status``, ``asset`` (``id``, ``name``, ``ticker``),
-        ``units``, ``price``, ``amount``, ``commission``, ``total``,
-        ``created_at``, ``executed_at``, ``balance_after`` (el saldo després
-        del moviment de l'ordre), ``estimated_price``, ``estimated_total`` i
+        ``units`` (text sense zeros sobrants, US14.1), ``price``,
+        ``amount``, ``commission``, ``total``, ``created_at``,
+        ``executed_at``, ``balance_after`` (el saldo després del moviment de
+        l'ordre), ``estimated_price``, ``estimated_total`` i
         ``rejection_reason``.
 
     Raises:
@@ -238,7 +305,7 @@ def get_order(
         "side": row["side"],
         "status": row["status"],
         "asset": row["assets"],
-        "units": row["units"],
+        "units": units_text(row["units"]),
         "price": row["price"],
         "amount": row["amount"],
         "commission": row["commission"],

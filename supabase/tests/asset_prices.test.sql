@@ -178,6 +178,14 @@ begin
 end $$;
 
 -- --- Compra i venda al preu del motor (C7) ---
+--
+-- Amb el mercat tancat, buy_asset i sell_asset deixen l'ordre pendent (US6.6), i now() no es pot moure. Aquest bloc
+-- prova el preu de l'execució immediata: a partir d'aquí, i fins al final de la transacció, el mercat és obert a
+-- qualsevol hora. Amb el mercat tancat, asset_price ja és el preu aturat, i el bloc també el compara amb ell mateix.
+-- L'horari real es prova més amunt, abans de substituir la funció.
+
+create or replace function public.market_is_open(p_asset_type text, p_at timestamptz default now())
+returns boolean language sql stable as $$ select true $$;
 
 do $$
 declare
