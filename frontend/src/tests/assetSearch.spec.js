@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
@@ -12,28 +12,38 @@ import { apiGet, ApiError } from '../services/api'
 import AssetSearch from '../components/AssetSearch.vue'
 import { SEARCH_DELAY_MS } from '../utils/assets'
 
-const APPLE = { name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', close_price_eur: 212.4, daily_change_pct: 0.85, price_date: '2026-11-13' }
-const MSCI = { name: 'iShares Core MSCI World', ticker: 'IWDA', type: 'etf', close_price_eur: 98.75, daily_change_pct: -0.41, price_date: '2026-11-13' }
-const TEF = { name: 'Telefónica', ticker: 'TEF', type: 'accio', close_price_eur: 4.31, daily_change_pct: 0, price_date: '2026-11-13' }
+// Cotització de GET /assets (#192). 11:37:05 UTC són les 12:37:05 a Madrid
+const AT = '2026-11-30T11:37:05+00:00'
+const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', price: 212.4, price_at: AT, daily_change_pct: 0.85, market_open: true }
+const MSCI = { id: 9, name: 'iShares Core MSCI World', ticker: 'IWDA', type: 'etf', price: 98.75, price_at: AT, daily_change_pct: -0.41, market_open: true }
+const TEF = { id: 11, name: 'Telefónica', ticker: 'TEF', type: 'accio', price: 4.31, price_at: AT, daily_change_pct: 0, market_open: true }
 
-// Espera que passi el retard de la cerca i que arribi la resposta
+// Fa passar el retard de la cerca (amb rellotge fals, perquè un CI lent no el desquadri) i espera la resposta
 async function typeAndWait(wrapper, text) {
   await wrapper.get('[data-test="asset-search"]').setValue(text)
-  await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS + 20))
+  await vi.advanceTimersByTimeAsync(SEARCH_DELAY_MS)
   await flushPromises()
 }
 
 // Intl separa la xifra i el símbol (€, %) amb un espai no separable: es normalitza per comparar
-const plain = (text) => text.replace(/\s/g, ' ')
+const plain = (text) => text.replace(/\s+/g, ' ').trim()
+
+// Cada resultat com a text, cel·la per cel·la: nom, ticker, tipus, preu, hora i variació
+const CELLS = ['.assets__name', '.assets__ticker', '.assets__type', '[data-test="asset-price"]', '[data-test="asset-time"]', '[data-test="asset-change"]']
 
 function results(wrapper) {
-  return wrapper.findAll('[data-test="asset-result"]').map((r) => plain(r.text()))
+  return wrapper.findAll('[data-test="asset-result"]').map((r) => CELLS.map((cell) => plain(r.get(cell).text())).join(' '))
 }
 
 describe('AssetSearch', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.useFakeTimers()
     setActivePinia(createPinia())
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it('en obrir-se mostra tot el catàleg amb el tipus traduït', async () => {
@@ -42,10 +52,18 @@ describe('AssetSearch', () => {
     await flushPromises()
 
     expect(apiGet).toHaveBeenCalledWith('/assets')
-    expect(results(wrapper)).toEqual(['Apple Inc.AAPLAcció212,40 €+0,85 %13/11/2026', 'iShares Core MSCI WorldIWDAETF98,75 €−0,41 %13/11/2026'])
+    expect(results(wrapper)).toEqual(['Apple Inc. AAPL Acció 212,40 € 12:37:05 +0,85 %', 'iShares Core MSCI World IWDA ETF 98,75 € 12:37:05 −0,41 %'])
   })
 
-  it('cada resultat mostra el preu de tancament en euros, la variació diària i la data de la cotització', async () => {
+  it('mostra les columnes Actiu, Tipus, Preu i Variació', async () => {
+    apiGet.mockResolvedValue([APPLE])
+    const wrapper = mount(AssetSearch)
+    await flushPromises()
+
+    expect(wrapper.findAll('.assets__head span').map((cell) => cell.text())).toEqual(['Actiu', 'Tipus', 'Preu', 'Variació'])
+  })
+
+  it("cada resultat mostra el preu en euros, l'hora del preu i la variació diària", async () => {
     apiGet.mockResolvedValue([APPLE, MSCI, TEF])
     const wrapper = mount(AssetSearch)
     await flushPromises()
@@ -53,18 +71,31 @@ describe('AssetSearch', () => {
     const rows = wrapper.findAll('[data-test="asset-result"]')
     expect(rows.map((r) => plain(r.get('[data-test="asset-price"]').text()))).toEqual(['212,40 €', '98,75 €', '4,31 €'])
     expect(rows.map((r) => plain(r.get('[data-test="asset-change"]').text()))).toEqual(['+0,85 %', '−0,41 %', '0,00 %'])
-    expect(rows.map((r) => r.get('[data-test="asset-date"]').text())).toEqual(['13/11/2026', '13/11/2026', '13/11/2026'])
+    expect(rows.map((r) => r.get('[data-test="asset-time"]').text())).toEqual(['12:37:05', '12:37:05', '12:37:05'])
+    expect(wrapper.find('[data-test="market-closed"]').exists()).toBe(false)
   })
 
   it('si falta una dada de la cotització, aquell camp mostra "No disponible"', async () => {
-    apiGet.mockResolvedValue([{ ...APPLE, close_price_eur: null, daily_change_pct: null, price_date: null }])
+    apiGet.mockResolvedValue([{ ...APPLE, price: null, price_at: null, daily_change_pct: null }])
     const wrapper = mount(AssetSearch)
     await flushPromises()
 
     expect(wrapper.get('[data-test="asset-price"]').text()).toBe('No disponible')
     expect(wrapper.get('[data-test="asset-change"]').text()).toBe('No disponible')
     expect(wrapper.get('[data-test="asset-change"]').classes()).toContain('assets__change--flat')
-    expect(wrapper.get('[data-test="asset-date"]').text()).toBe('No disponible')
+    expect(wrapper.get('[data-test="asset-time"]').text()).toBe('No disponible')
+  })
+
+  it("amb el mercat tancat mostra la lluna i l'hora del tancament en lloc de l'hora del preu", async () => {
+    // 21:59:59 UTC són les 22:59:59 a Madrid, l'últim segon de la sessió
+    apiGet.mockResolvedValue([{ ...APPLE, price_at: '2026-11-27T21:59:59+00:00', market_open: false }])
+    const wrapper = mount(AssetSearch)
+    await flushPromises()
+
+    const time = wrapper.get('[data-test="asset-time"]')
+    expect(time.find('[data-test="market-closed"] svg').exists()).toBe(true)
+    expect(plain(time.text())).toBe('Mercat tancat · 23:00')
+    expect(plain(wrapper.get('[data-test="asset-price"]').text())).toBe('212,40 €')
   })
 
   it('pinta la variació en verd si puja, en vermell si baixa i en gris si no canvia', async () => {
@@ -87,7 +118,7 @@ describe('AssetSearch', () => {
     await typeAndWait(wrapper, 'aapl')
 
     expect(apiGet).toHaveBeenLastCalledWith('/assets?q=aapl')
-    expect(results(wrapper)).toEqual(['Apple Inc.AAPLAcció212,40 €+0,85 %13/11/2026'])
+    expect(results(wrapper)).toEqual(['Apple Inc. AAPL Acció 212,40 € 12:37:05 +0,85 %'])
   })
 
   it('fa una sola petició encara que s\'escrigui de pressa', async () => {
@@ -139,7 +170,7 @@ describe('AssetSearch', () => {
     resolveOld([MSCI])
     await flushPromises()
 
-    expect(results(wrapper)).toEqual(['Apple Inc.AAPLAcció212,40 €+0,85 %13/11/2026'])
+    expect(results(wrapper)).toEqual(['Apple Inc. AAPL Acció 212,40 € 12:37:05 +0,85 %'])
   })
 
   // Compra (US6.1): només qui pot operar pot triar un resultat
@@ -167,8 +198,8 @@ describe('AssetSearch', () => {
 
   // Venda (US6.2): "Ven" només surt als actius dels quals l'usuari té unitats
   describe('"Ven"', () => {
-    const OWNED = { id: 7, ...APPLE }
-    const NOT_OWNED = { id: 9, ...MSCI }
+    const OWNED = APPLE
+    const NOT_OWNED = MSCI
 
     it("només surt als actius amb unitats i emet l'actiu", async () => {
       apiGet.mockResolvedValue([OWNED, NOT_OWNED])
@@ -184,12 +215,87 @@ describe('AssetSearch', () => {
       expect(wrapper.emitted('sell')).toEqual([[OWNED]])
     })
 
+    it('"Compra" i "Ven" tenen el mateix estil, i sense "Ven" l\'espai de les accions es manté', async () => {
+      apiGet.mockResolvedValue([OWNED, NOT_OWNED])
+      const wrapper = mount(AssetSearch, { props: { selectable: true, holdings: { 7: 3 } } })
+      await flushPromises()
+
+      expect(wrapper.get('[data-test="asset-sell"]').classes()).toContain('ui-btn--secondary')
+      expect(wrapper.get('[data-test="asset-select"]').classes()).toContain('ui-btn--secondary')
+      expect(wrapper.findAll('.assets__actions')).toHaveLength(2)
+    })
+
     it('sense selectable no surt encara que hi hagi unitats', async () => {
       apiGet.mockResolvedValue([OWNED])
       const wrapper = mount(AssetSearch, { props: { holdings: { 7: 3 } } })
       await flushPromises()
 
       expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(false)
+    })
+  })
+
+  // Preus en directe (US5.6)
+  describe('preus en directe', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    const LATER = '2026-11-30T11:37:06+00:00'
+
+    it('cada segon actualitza el preu, l\'hora i la variació, i marca si ha pujat o baixat', async () => {
+      apiGet.mockResolvedValue([APPLE, MSCI])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      apiGet.mockResolvedValue([
+        { ...APPLE, price: 212.86, price_at: LATER, daily_change_pct: 1.07 },
+        { ...MSCI, price: 98.5, price_at: LATER },
+      ])
+      await vi.advanceTimersByTimeAsync(1000)
+      // La primera resposta del directe és la base; a la segona es veu si el preu ha pujat o baixat
+      apiGet.mockResolvedValue([
+        { ...APPLE, price: 213, price_at: LATER, daily_change_pct: 1.2 },
+        { ...MSCI, price: 98.1, price_at: LATER },
+      ])
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(apiGet).toHaveBeenLastCalledWith('/assets')
+      const rows = wrapper.findAll('[data-test="asset-result"]')
+      expect(rows.map((r) => plain(r.get('[data-test="asset-price"]').text()))).toEqual(['↑ 213,00 €', '↓ 98,10 €'])
+      expect(rows[0].get('[data-test="asset-time"]').text()).toBe('12:37:06')
+      expect(plain(rows[0].get('[data-test="asset-change"]').text())).toBe('+1,20 %')
+      expect(rows[0].get('.assets__quote').classes()).toContain('assets__quote--up')
+      expect(rows[1].get('.assets__quote').classes()).toContain('assets__quote--down')
+      wrapper.unmount()
+    })
+
+    it('emet els preus i segueix l\'actiu de la targeta oberta encara que la cerca ja no el mostri', async () => {
+      apiGet.mockResolvedValue([APPLE])
+      const wrapper = mount(AssetSearch, { props: { follow: 9 } })
+      await flushPromises()
+
+      apiGet.mockResolvedValue([APPLE, { ...MSCI, price: 99, price_at: LATER }, TEF])
+      await vi.advanceTimersByTimeAsync(1000)
+
+      const quotes = wrapper.emitted('quotes').at(-1)[0]
+      expect(Object.keys(quotes)).toEqual(['7', '9'])
+      expect(quotes[9]).toEqual({ price: 99, price_at: LATER, daily_change_pct: -0.41, market_open: true })
+      wrapper.unmount()
+    })
+
+    it('en desmuntar-se deixa de demanar preus', async () => {
+      apiGet.mockResolvedValue([APPLE])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+      wrapper.unmount()
+      apiGet.mockClear()
+
+      await vi.advanceTimersByTimeAsync(3000)
+
+      expect(apiGet).not.toHaveBeenCalled()
     })
   })
 })

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
 import PinDialog from './PinDialog.vue'
+import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
 import { assetTypeLabel } from '../utils/assets'
 import { UNITS_FORMAT_ERROR, parseUnits } from '../utils/buy'
@@ -16,10 +17,11 @@ import {
 
 // Targeta "Vendre" (US6.2): s'obre des d'un resultat de la cerca quan l'usuari té unitats de l'actiu. Tria les unitats
 // (com a màxim, les de la posició), veu l'import, la comissió i l'import net que rebrà, i confirma amb el PIN. El càlcul
-// d'aquí és només la revisió: l'import el decideix el backend amb el preu del catàleg. Si la venda va bé, la targeta
+// d'aquí és només la revisió: l'import el decideix el backend amb el seu preu en confirmar (US5.6). Si la venda va bé, la targeta
 // es tanca sense missatge d'èxit
 const props = defineProps({
-  // Actiu de GET /assets: id, name, ticker, type i close_price_eur
+  // Fila de la cerca amb el preu en directe (US5.6): id, name, ticker, type, price, price_at, daily_change_pct i
+  // market_open. Actius la torna a passar a cada actualització, i la revisió es recalcula amb el preu nou
   asset: { type: Object, required: true },
 })
 const emit = defineEmits(['close'])
@@ -53,10 +55,13 @@ const unitsFieldError = computed(() => {
   return submitted.value ? error : ''
 })
 
+// Sense preu (no hauria de passar) no hi ha revisió
+const hasPrice = computed(() => Number.isFinite(Number.parseFloat(props.asset.price)))
+
 // Amb unitats vàlides que no passen de la posició es mostra la revisió
 const quote = computed(() => {
-  if (units.value === null || tooManyUnits.value) return null
-  return sellQuote(units.value, props.asset.close_price_eur)
+  if (units.value === null || tooManyUnits.value || !hasPrice.value) return null
+  return sellQuote(units.value, props.asset.price)
 })
 
 function clearUnitsMessages() {
@@ -121,11 +126,12 @@ function showSellError(e) {
         <p class="sell__name">
           {{ asset.name }}
         </p>
-        <p class="sell__muted tabular">
-          {{ asset.ticker }} · {{ format(Number(asset.close_price_eur)) }} per unitat
+        <p class="sell__muted sell__ticker">
+          <span class="tabular">{{ asset.ticker }}</span> ·
+          <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
         </p>
       </div>
-      <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
+      <UnitPrice :asset="asset" />
     </div>
 
     <UiAlert
@@ -245,6 +251,12 @@ function showSellError(e) {
 }
 .sell__muted {
   color: var(--tub-text-muted);
+}
+.sell__ticker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tub-space-2);
 }
 .sell__summary {
   display: grid;
