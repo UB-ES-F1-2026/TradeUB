@@ -15,15 +15,15 @@ from supabase import PostgrestAPIError
 import main
 from api import deps
 from api.orders import (
+    AMOUNT_DECIMALS_ERROR,
     ASSET_NOT_FOUND_ERROR,
     IDEMPOTENCY_KEY_ERROR,
     IDEMPOTENCY_KEY_REUSED_ERROR,
     INSUFFICIENT_UNITS_ERROR,
     INVALID_UNITS_ERROR,
     MIN_AMOUNT_ERROR,
-    UNITS_DECIMALS_ERROR,
-    AMOUNT_DECIMALS_ERROR,
     SELL_ERROR,
+    UNITS_DECIMALS_ERROR,
 )
 
 ENDPOINT = "/api/v1/orders/sell"

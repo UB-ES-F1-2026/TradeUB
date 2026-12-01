@@ -15,6 +15,7 @@ from supabase import PostgrestAPIError
 import main
 from api import deps
 from api.orders import (
+    AMOUNT_DECIMALS_ERROR,
     ASSET_NOT_FOUND_ERROR,
     BUY_ERROR,
     IDEMPOTENCY_KEY_ERROR,
@@ -23,7 +24,6 @@ from api.orders import (
     INVALID_UNITS_ERROR,
     MIN_AMOUNT_ERROR,
     UNITS_DECIMALS_ERROR,
-    AMOUNT_DECIMALS_ERROR,
 )
 
 ENDPOINT = "/api/v1/orders/buy"
