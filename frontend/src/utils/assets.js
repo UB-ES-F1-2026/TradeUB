@@ -20,20 +20,39 @@ export const QUOTE_UNAVAILABLE = 'No disponible'
 
 const isMissing = (value) => value === null || value === undefined || value === ''
 
-// Últim preu de tancament en euros (US5.3): 212.4 → "212,40 €"
-export function formatClosePrice(price) {
+// Preu de l'actiu en euros, amb dos decimals (US5.3, US5.6): 212.4 → "212,40 €"
+export function formatPrice(price) {
   return isMissing(price) ? QUOTE_UNAVAILABLE : formatCurrency(Number(price))
 }
 
-// Data de la cotització, que arriba com a "AAAA-MM-DD". Es formata sense passar per Date perquè el fus horari no la
-// mogui de dia: "2026-11-13" → "13/11/2026"
-export function formatPriceDate(date) {
-  if (isMissing(date)) return QUOTE_UNAVAILABLE
-  const [year, month, day] = String(date).split('-')
-  return `${day}/${month}/${year}`
+// Les hores dels preus són les del mercat (hora de Madrid), sigui on sigui l'usuari
+const MARKET_TIME_ZONE = 'Europe/Madrid'
+
+function formatTime(date, withSeconds) {
+  return new Intl.DateTimeFormat('ca-ES', {
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(withSeconds ? { second: '2-digit' } : {}),
+    hourCycle: 'h23',
+    timeZone: MARKET_TIME_ZONE,
+  }).format(date)
 }
 
-// Variació diària del catàleg (US5.3), que arriba en punts percentuals: 0.85 → "+0,85 %", -1.08 → "−1,08 %", 0 → "0,00 %".
+// Hora de l'última actualització del preu (US5.6), de price_at: "12:37:05"
+export function formatPriceTime(priceAt) {
+  const date = new Date(priceAt)
+  return isMissing(priceAt) || Number.isNaN(date.getTime()) ? QUOTE_UNAVAILABLE : formatTime(date, true)
+}
+
+// Hora de tancament per a "Mercat tancat · 23:00". Amb el mercat tancat, price_at és l'últim segon de la sessió
+// (22:59:59): el segon següent és l'hora en què ha tancat
+export function formatCloseTime(priceAt) {
+  const date = new Date(priceAt)
+  if (isMissing(priceAt) || Number.isNaN(date.getTime())) return QUOTE_UNAVAILABLE
+  return formatTime(new Date(date.getTime() + 1000), false)
+}
+
+// Variació diària (US5.3), que arriba en punts percentuals: 0.85 → "+0,85 %", -1.08 → "−1,08 %", 0 → "0,00 %".
 // Intl posa un guionet com a signe negatiu; el criteri demana el signe menys (−)
 export function formatDailyChange(pct) {
   if (isMissing(pct)) return QUOTE_UNAVAILABLE
