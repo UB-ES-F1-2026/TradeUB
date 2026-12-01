@@ -23,7 +23,7 @@ const routes = [
         path: '/cartera',
         name: 'cartera',
         component: () => import('../views/CarteraView.vue'),
-        meta: { requiresAuth: true, enabled: INCOMPLETE_FEATURES_ENABLED }
+        meta: { requiresAuth: true }
     },
     {
         path: '/historial',

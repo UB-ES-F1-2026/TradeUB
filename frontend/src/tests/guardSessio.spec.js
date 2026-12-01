@@ -79,11 +79,13 @@ describe('protecció de rutes en carregar la pàgina (F5)', () => {
       expect(await carregarApp('/perfil')).toBe('/perfil')
     })
 
-    for (const path of ['/cartera', '/bustia']) {
-      it(`${path} redirigeix a /actius`, async () => {
-        expect(await carregarApp(path)).toBe('/actius')
-      })
-    }
+    it('/bustia redirigeix a /actius', async () => {
+      expect(await carregarApp('/bustia')).toBe('/actius')
+    })
+
+    it('es queda a /cartera', async () => {
+      expect(await carregarApp('/cartera')).toBe('/cartera')
+    })
 
     it('es queda a /historial', async () => {
       expect(await carregarApp('/historial')).toBe('/historial')

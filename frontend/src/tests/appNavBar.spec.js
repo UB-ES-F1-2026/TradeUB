@@ -22,7 +22,7 @@ describe('AppNavBar', () => {
     expect(wrapper.text()).toContain("Compte d'efectiu")
     expect(wrapper.text()).toContain('Perfil')
     expect(wrapper.text()).toContain('Historial')
-    expect(wrapper.text()).not.toContain('Cartera')
+    expect(wrapper.text()).toContain('Cartera')
     expect(wrapper.text()).not.toContain('Bústia')
   })
 })
