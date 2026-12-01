@@ -23,6 +23,9 @@ ASSET_NOT_FOUND_CODE = "P0004"
 INSUFFICIENT_UNITS_CODE = "P0005"
 # La clau d'idempotència ja és d'una altra operació (US6.6)
 IDEMPOTENCY_KEY_REUSED_CODE = "P0006"
+# cancel_order (US6.7): l'ordre no existeix o és d'un altre usuari, o ja no és pendent
+ORDER_NOT_FOUND_CODE = "P0007"
+ORDER_NOT_PENDING_CODE = "P0008"
 
 PENDING = "pendent"
 
@@ -160,3 +163,45 @@ def sell_asset(
     return _run_order(
         admin_client, "sell_asset", user_id, asset_id, units, idempotency_key, SELL_RESULT_FIELDS
     )
+
+
+def execute_due_orders(admin_client: Client, user_id: str) -> int:
+    """Executa les ordres pendents de l'usuari que ja han tingut l'obertura (#203).
+
+    pg_cron ho fa cada minut per a tothom; el backend ho crida abans de
+    cancel·lar perquè no es pugui cancel·lar una ordre que ja s'hauria d'haver
+    executat i que pg_cron encara no ha processat.
+
+    Returns:
+        Quantes ordres s'han executat o rebutjat.
+
+    Raises:
+        PostgrestAPIError: si la funció falla.
+    """
+    response = admin_client.rpc("execute_due_orders", {"p_user_id": user_id}).execute()
+    return response.data
+
+
+def cancel_order(admin_client: Client, user_id: str, order_id: str) -> dict[str, str]:
+    """Cancel·la una ordre pendent de l'usuari (US6.7) amb la funció cancel_order.
+
+    La reserva del saldo o de les unitats s'allibera sola, perquè només compten
+    les ordres pendents.
+
+    Args:
+        admin_client: client de Supabase amb la clau secreta.
+        user_id: claim ``sub`` del token validat, mai un valor de la petició.
+        order_id: id de l'ordre.
+
+    Returns:
+        ``{"order_id", "status"}``, amb l'estat 'cancellada'.
+
+    Raises:
+        PostgrestAPIError: amb ``ORDER_NOT_FOUND_CODE`` si l'ordre no existeix
+            o és d'un altre usuari, ``ORDER_NOT_PENDING_CODE`` si ja no és
+            pendent, o si falla la base de dades.
+    """
+    response = admin_client.rpc(
+        "cancel_order", {"p_user_id": user_id, "p_order_id": order_id}
+    ).execute()
+    return {"order_id": str(response.data["order_id"]), "status": response.data["status"]}
