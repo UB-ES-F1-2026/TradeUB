@@ -20,6 +20,9 @@ from api.orders import (
     IDEMPOTENCY_KEY_REUSED_ERROR,
     INSUFFICIENT_UNITS_ERROR,
     INVALID_UNITS_ERROR,
+    MIN_AMOUNT_ERROR,
+    UNITS_DECIMALS_ERROR,
+    AMOUNT_DECIMALS_ERROR,
     SELL_ERROR,
 )
 
@@ -39,6 +42,7 @@ SELL_RESULT = {
     "replayed": False,
     "price": "212.400000",
     "balance": "10211.40",
+    "order_units": "1",
     "units": "1",
     "avg_price": "214.400000",
     "amount": "212.40",
@@ -98,8 +102,12 @@ def test_sell_returns_result(client, pin_ok, fake_admin):
     assert body.pop("order_id") == ORDER_ID
     assert body.pop("status") == "executada"
     assert body.pop("replayed") is False
+    # Les unitats arriben com a text (US14.1); la resta, com a número
+    assert body.pop("order_units") == "1"
+    assert body.pop("units") == "1"
+    text_fields = ("order_id", "status", "replayed", "order_units", "units")
     assert {k: Decimal(str(v)) for k, v in body.items()} == {
-        k: Decimal(v) for k, v in SELL_RESULT.items() if k not in ("order_id", "status", "replayed")
+        k: Decimal(v) for k, v in SELL_RESULT.items() if k not in text_fields
     }
 
 
@@ -110,7 +118,7 @@ def test_sell_all_units_returns_zero_units(client, pin_ok, fake_admin):
     response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 2})
 
     assert response.status_code == 201
-    assert response.json()["units"] == 0
+    assert response.json()["units"] == "0"
 
 
 def test_sell_uses_token_subject(client, pin_ok, fake_admin):
@@ -125,11 +133,17 @@ def test_sell_uses_token_subject(client, pin_ok, fake_admin):
 
     assert admin.rpc_call == (
         "sell_asset",
-        {"p_user_id": SUBJECT, "p_asset_id": 7, "p_units": "3", "p_idempotency_key": KEY},
+        {
+            "p_user_id": SUBJECT,
+            "p_asset_id": 7,
+            "p_units": "3",
+            "p_amount": None,
+            "p_idempotency_key": KEY,
+        },
     )
 
 
-@pytest.mark.parametrize("units", [0, -1, 1.5, "abc", None])
+@pytest.mark.parametrize("units", [0, -1, "abc", None])
 def test_sell_rejects_invalid_units(client, pin_ok, fake_admin, units):
     admin = fake_admin(rows=SELL_RESULT)
 
@@ -155,6 +169,7 @@ def test_sell_rejects_invalid_asset_id(client, pin_ok, fake_admin, asset_id):
         ("P0005", 422, INSUFFICIENT_UNITS_ERROR),
         ("P0004", 404, ASSET_NOT_FOUND_ERROR),
         ("22023", 422, INVALID_UNITS_ERROR),
+        ("P0009", 422, MIN_AMOUNT_ERROR),
         ("P0002", 500, SELL_ERROR),
         (None, 500, SELL_ERROR),
     ],
@@ -204,3 +219,66 @@ def test_sell_pending_or_repeated_order_keeps_status(client, pin_ok, fake_admin)
     assert body["status"] == "pendent"
     assert body["replayed"] is True
     assert body["avg_price"] is None
+
+
+# --- Fraccions i ordres per import (US14.1) ---
+
+
+def test_sell_sends_fractional_units_as_text(client, pin_ok, fake_admin):
+    admin = fake_admin(rows={**SELL_RESULT, "order_units": "0.00000001", "units": "0.00000001"})
+
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 7, "units": "0.00000001"}
+    )
+
+    assert admin.rpc_call[1]["p_units"] == "0.00000001"
+    assert admin.rpc_call[1]["p_amount"] is None
+    # Com a Decimal, FastAPI l'escriuria com el float 1e-08
+    assert response.json()["order_units"] == "0.00000001"
+
+
+def test_sell_by_amount_sends_amount_as_text(client, pin_ok, fake_admin):
+    admin = fake_admin(rows=SELL_RESULT)
+
+    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 7, "amount": "50.5"})
+
+    assert response.status_code == 201
+    assert admin.rpc_call[1]["p_units"] is None
+    assert admin.rpc_call[1]["p_amount"] == "50.5"
+
+
+@pytest.mark.parametrize(
+    ("payload", "detail"),
+    [
+        ({"units": "1.123456789"}, UNITS_DECIMALS_ERROR),
+        ({"units": "0"}, INVALID_UNITS_ERROR),
+        ({"amount": "0.99"}, MIN_AMOUNT_ERROR),
+        ({"amount": "-5"}, MIN_AMOUNT_ERROR),
+        ({"amount": "10.001"}, AMOUNT_DECIMALS_ERROR),
+        # Tots dos o cap: error del client, amb el 422 de Pydantic
+        ({"units": "1", "amount": "50"}, None),
+        ({}, None),
+    ],
+    ids=["9-decimals", "zero-units", "below-1-euro", "negative-amount", "3-decimals", "both", "neither"],
+)
+def test_sell_rejects_invalid_order_size(client, pin_ok, fake_admin, payload, detail):
+    admin = fake_admin(rows=SELL_RESULT)
+
+    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, **payload})
+
+    assert response.status_code == 422
+    if detail is not None:
+        assert response.json()["detail"] == detail
+    assert admin.rpc_call is None
+
+
+def test_sell_accepts_trailing_zeros_beyond_the_limit(client, pin_ok, fake_admin):
+    """1.000000000 té 9 xifres decimals però cap de significativa."""
+    admin = fake_admin(rows=SELL_RESULT)
+
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": "1.000000000"}
+    )
+
+    assert response.status_code == 201
+    assert admin.rpc_call is not None
