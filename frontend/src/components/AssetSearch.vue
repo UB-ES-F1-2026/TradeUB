@@ -1,6 +1,8 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { apiGet } from '../services/api'
+import { useLivePrices } from '../composables/useLivePrices'
+import MarketClosed from './MarketClosed.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
 import {
   ASSETS_LOAD_ERROR,
@@ -9,21 +11,25 @@ import {
   assetTypeLabel,
   assetsSearchPath,
   dailyChangeTrend,
-  formatClosePrice,
   formatDailyChange,
-  formatPriceDate,
+  formatPrice,
+  formatPriceTime,
 } from '../utils/assets'
 
 // Cercador d'actius (US5.1). Cerca mentre s'escriu pel nom, el ticker o l'ISIN; sense text mostra tot el catàleg.
 // Cercar no és operar: es mostra a tots els usuaris registrats, encara que no estiguin verificats
 // Amb selectable (només si l'usuari pot operar), cada resultat es pot triar per comprar-lo (US6.1, event select) i,
 // si l'usuari en té unitats a holdings, per vendre-les (US6.2, event sell)
+// Els preus són en directe (US5.6): s'actualitzen cada segon i l'event quotes els passa a qui obre la compra o la
+// venda, perquè la targeta faci servir el mateix preu que la llista
 const props = defineProps({
   selectable: { type: Boolean, default: false },
   // Unitats de cada posició per id d'actiu, com account.positions
   holdings: { type: Object, default: () => ({}) },
+  // Id de l'actiu de la targeta oberta: el seu preu se segueix encara que la cerca ja no el mostri
+  follow: { type: Number, default: null },
 })
-const emit = defineEmits(['select', 'sell'])
+const emit = defineEmits(['select', 'sell', 'quotes'])
 
 const canSell = (asset) => props.selectable && (props.holdings[asset.id] ?? 0) > 0
 
@@ -62,6 +68,40 @@ watch(query, () => {
 
 onMounted(search)
 onBeforeUnmount(() => clearTimeout(timer))
+
+// --- Preus en directe ----------------------------------------------------------------------------------------
+const followed = computed(() => {
+  const ids = assets.value.map((asset) => asset.id)
+  return props.follow !== null && !ids.includes(props.follow) ? [...ids, props.follow] : ids
+})
+const { quotes } = useLivePrices(followed)
+
+// Cada fila mostra la cotització més recent: la del directe, tret que la cerca acabi de tornar amb una de posterior
+const isFresher = (quote, asset) => quote && !(Date.parse(asset.price_at) > Date.parse(quote.price_at))
+const rows = computed(() =>
+  assets.value.map((asset) => {
+    const quote = quotes.value[asset.id]
+    return isFresher(quote, asset) ? { ...asset, ...quote } : asset
+  }),
+)
+
+// Sentit de l'últim canvi de preu de cada actiu, per marcar-lo un moment en verd o en vermell. round canvia a cada
+// actualització: com que forma part de la key, la cel·la es torna a crear i el destell torna a començar
+const ticks = ref({})
+let round = 0
+watch(quotes, (next, previous) => {
+  round += 1
+  const changed = {}
+  for (const [id, quote] of Object.entries(next)) {
+    const before = Number(previous?.[id]?.price)
+    const now = Number(quote.price)
+    if (previous?.[id] && Number.isFinite(before) && Number.isFinite(now) && now !== before) {
+      changed[id] = { trend: now > before ? 'up' : 'down', round }
+    }
+  }
+  ticks.value = changed
+  emit('quotes', next)
+})
 </script>
 
 <template>
@@ -78,6 +118,7 @@ onBeforeUnmount(() => clearTimeout(timer))
       data-test="asset-search"
     />
 
+    <!-- Només els avisos s'anuncien: els preus canvien cada segon i el lector de pantalla no pararia -->
     <div aria-live="polite">
       <UiAlert
         v-if="error"
@@ -100,17 +141,32 @@ onBeforeUnmount(() => clearTimeout(timer))
       >
         {{ NO_ASSETS_FOUND }}
       </p>
+    </div>
+
+    <div
+      v-if="!error && assets.length"
+      class="assets__table"
+      :class="{ 'assets__table--selectable': selectable }"
+    >
+      <!-- Columnes fixes (decisió del PO, 25/11): Actiu, Tipus, Preu, Variació i, si pot operar, Accions -->
+      <div
+        class="assets__row assets__head eyebrow"
+        aria-hidden="true"
+      >
+        <span>Actiu</span>
+        <span>Tipus</span>
+        <span class="assets__num">Preu</span>
+        <span class="assets__num">Variació</span>
+      </div>
 
       <ul
-        v-else
         class="assets__list"
         :aria-busy="loading"
       >
         <li
-          v-for="asset in assets"
+          v-for="asset in rows"
           :key="asset.ticker"
-          class="assets__item"
-          :class="{ 'assets__item--selectable': selectable }"
+          class="assets__row assets__item"
           data-test="asset-result"
         >
           <div class="assets__info">
@@ -121,49 +177,71 @@ onBeforeUnmount(() => clearTimeout(timer))
               {{ asset.ticker }}
             </p>
           </div>
-          <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
-          <!-- Últim preu de tancament, variació diària i data de la cotització del catàleg simulat (US5.3) -->
-          <div class="assets__quote tabular">
+          <div class="assets__type">
+            <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
+          </div>
+          <!-- Preu en directe amb l'hora; amb el mercat tancat, la lluna i l'hora del tancament (US5.6) -->
+          <div
+            :key="ticks[asset.id] ? `${asset.ticker}-${ticks[asset.id].round}` : asset.ticker"
+            class="assets__quote assets__num tabular"
+            :class="ticks[asset.id] && `assets__quote--${ticks[asset.id].trend}`"
+          >
             <p
               class="assets__price"
               data-test="asset-price"
             >
-              {{ formatClosePrice(asset.close_price_eur) }}
+              <span
+                v-if="ticks[asset.id]"
+                class="assets__tick"
+                aria-hidden="true"
+              >{{ ticks[asset.id].trend === 'up' ? '↑' : '↓' }}</span>
+              {{ formatPrice(asset.price) }}
             </p>
             <p
-              class="assets__change"
-              :class="`assets__change--${dailyChangeTrend(asset.daily_change_pct)}`"
-              data-test="asset-change"
+              class="assets__time"
+              data-test="asset-time"
             >
-              {{ formatDailyChange(asset.daily_change_pct) }}
-            </p>
-            <p
-              class="assets__date"
-              data-test="asset-date"
-            >
-              {{ formatPriceDate(asset.price_date) }}
+              <MarketClosed
+                v-if="asset.market_open === false"
+                :price-at="asset.price_at"
+              />
+              <template v-else>
+                {{ formatPriceTime(asset.price_at) }}
+              </template>
             </p>
           </div>
-          <UiButton
+          <p
+            class="assets__change assets__num tabular"
+            :class="`assets__change--${dailyChangeTrend(asset.daily_change_pct)}`"
+            data-test="asset-change"
+          >
+            {{ formatDailyChange(asset.daily_change_pct) }}
+          </p>
+          <!-- Espai fix per a "Compra" i "Ven": si no es pot vendre, el de "Ven" queda buit i les columnes no es mouen -->
+          <div
             v-if="selectable"
-            variant="secondary"
-            size="sm"
-            :aria-label="`Comprar ${asset.name}`"
-            data-test="asset-select"
-            @click="emit('select', asset)"
+            class="assets__actions"
           >
-            Compra
-          </UiButton>
-          <UiButton
-            v-if="canSell(asset)"
-            variant="ghost"
-            size="sm"
-            :aria-label="`Vendre ${asset.name}`"
-            data-test="asset-sell"
-            @click="emit('sell', asset)"
-          >
-            Ven
-          </UiButton>
+            <UiButton
+              variant="secondary"
+              size="sm"
+              :aria-label="`Comprar ${asset.name}`"
+              data-test="asset-select"
+              @click="emit('select', asset)"
+            >
+              Compra
+            </UiButton>
+            <UiButton
+              v-if="canSell(asset)"
+              variant="secondary"
+              size="sm"
+              :aria-label="`Vendre ${asset.name}`"
+              data-test="asset-sell"
+              @click="emit('sell', asset)"
+            >
+              Ven
+            </UiButton>
+          </div>
         </li>
       </ul>
     </div>
@@ -178,6 +256,24 @@ onBeforeUnmount(() => clearTimeout(timer))
 .assets__muted {
   color: var(--tub-text-muted);
 }
+.assets__table {
+  --assets-columns: minmax(0, 1fr) 5.5rem 9.5rem 5.5rem;
+}
+.assets__table--selectable {
+  --assets-columns: minmax(0, 1fr) 5.5rem 9.5rem 5.5rem 11rem;
+}
+.assets__row {
+  display: grid;
+  grid-template-columns: var(--assets-columns);
+  align-items: center;
+  gap: var(--tub-space-4);
+}
+.assets__head {
+  padding-bottom: var(--tub-space-2);
+}
+.assets__num {
+  text-align: right;
+}
 .assets__list {
   display: grid;
   margin: 0;
@@ -185,16 +281,10 @@ onBeforeUnmount(() => clearTimeout(timer))
   list-style: none;
 }
 .assets__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--tub-space-4);
   padding: var(--tub-space-3) 0;
   border-top: 1px solid var(--tub-border);
 }
-/* El nom ocupa l'espai lliure; el tipus, el preu i els botons "Compra" i "Ven" queden a la dreta */
 .assets__info {
-  flex: 1;
   min-width: 0;
 }
 .assets__name {
@@ -207,19 +297,53 @@ onBeforeUnmount(() => clearTimeout(timer))
   color: var(--tub-text-muted);
 }
 .assets__quote {
-  text-align: right;
+  padding: var(--tub-space-1) var(--tub-space-2);
+  border-radius: var(--tub-radius-sm);
   white-space: nowrap;
 }
 .assets__price {
   font-weight: 600;
   color: var(--tub-text);
 }
-.assets__change {
-  font-size: var(--tub-text-sm);
+/* Quan el preu acaba de pujar o de baixar, el fons s'il·lumina en verd o en vermell i s'esvaeix */
+.assets__quote--up {
+  --assets-flash: var(--tub-green-soft);
+  animation: assets-flash 0.9s ease-out;
 }
-.assets__date {
+.assets__quote--up .assets__price {
+  color: var(--tub-green-dark);
+}
+.assets__quote--down {
+  --assets-flash: var(--tub-danger-bg);
+  animation: assets-flash 0.9s ease-out;
+}
+.assets__quote--down .assets__price {
+  color: var(--tub-danger-text);
+}
+@keyframes assets-flash {
+  from {
+    background: var(--assets-flash);
+  }
+  to {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .assets__quote--up,
+  .assets__quote--down {
+    animation: none;
+  }
+}
+.assets__tick {
+  margin-right: var(--tub-space-1);
+  font-size: var(--tub-text-xs);
+}
+.assets__time {
   font-size: var(--tub-text-xs);
   color: var(--tub-text-muted);
+}
+.assets__change {
+  font-weight: 600;
 }
 .assets__change--up {
   color: var(--tub-green-dark);
@@ -230,15 +354,40 @@ onBeforeUnmount(() => clearTimeout(timer))
 .assets__change--flat {
   color: var(--tub-text-muted);
 }
+.assets__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--tub-space-2);
+}
 
-/* A mòbil no hi caben el nom, el tipus, el preu i els dos botons en una línia: el nom va a dalt i la resta a sota */
+/* A 900 px o menys no hi caben les cinc columnes: el nom va a dalt; el tipus, el preu i la variació a sota, i els
+   botons a la línia següent */
 @media (max-width: 900px) {
-  .assets__item--selectable {
-    flex-wrap: wrap;
+  .assets__head {
+    display: none;
+  }
+  .assets__row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'info info info'
+      'type quote change'
+      'actions actions actions';
     gap: var(--tub-space-2) var(--tub-space-3);
   }
-  .assets__item--selectable .assets__info {
-    flex-basis: 100%;
+  .assets__info {
+    grid-area: info;
+  }
+  .assets__type {
+    grid-area: type;
+  }
+  .assets__quote {
+    grid-area: quote;
+  }
+  .assets__change {
+    grid-area: change;
+  }
+  .assets__actions {
+    grid-area: actions;
   }
 }
 </style>
