@@ -33,6 +33,21 @@ def load_current_function() -> str:
     raise AssertionError("No migration defines buy_asset")
 
 
+
+def load_current_execution() -> str:
+    """Latest code that executes the buy at once: apply_buy since #203 (US6.6),
+    which buy_asset and the opening execution share; before, buy_asset itself."""
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql"), reverse=True):
+        sql = load_sql(path)
+        start_text = "create or replace function public.apply_buy("
+        if start_text in sql:
+            start = sql.index(start_text)
+            end = sql.find("create or replace function", start + 1)
+            return sql[start:] if end == -1 else sql[start:end]
+        if FUNCTION_START in sql:
+            return load_current_function()
+    raise AssertionError("No migration executes the buy")
+
 def test_positions_only_whole_units():
     assert "add constraint positions_units_whole check (units = trunc(units))" in load_sql()
     assert "p_units <> trunc(p_units)" in load_current_function()
@@ -55,11 +70,12 @@ def test_commission_is_one_percent_rounded_up_capped_at_one_euro():
 
 
 def test_cash_movement_and_position_in_same_function():
-    sql = load_current_function()
+    sql = load_current_execution()
 
-    assert (
-        "public.process_cash_movement( p_user_id, 'compra', -v_total, "
-        "p_movement_id => v_movement_id )" in sql
+    assert re.search(
+        r"public\.process_cash_movement\( p_user_id, 'compra', -v_total, "
+        r"p_movement_id => [pv]_movement_id \)",
+        sql,
     )
     assert "on conflict (user_id, asset_id) do update" in sql
     assert (
@@ -81,7 +97,7 @@ def test_order_keeps_the_data_of_the_purchase():
 
 
 def test_previous_avg_price_is_read_after_locking_the_account():
-    sql = load_current_function()
+    sql = load_current_execution()
 
     account_lock = sql.index("public.process_cash_movement(")
     previous_avg = sql.index("select avg_price into v_previous_avg_price")
