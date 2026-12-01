@@ -18,6 +18,7 @@ from core.orders import (
     cancel_order,
     execute_due_orders,
     sell_asset,
+    units_text,
 )
 
 from .deps import (
@@ -273,9 +274,10 @@ def get_order(
 
     Returns:
         ``id``, ``side``, ``status``, ``asset`` (``id``, ``name``, ``ticker``),
-        ``units``, ``price``, ``amount``, ``commission``, ``total``,
-        ``created_at``, ``executed_at``, ``balance_after`` (el saldo després
-        del moviment de l'ordre), ``estimated_price``, ``estimated_total`` i
+        ``units`` (text sense zeros sobrants, US14.1), ``price``,
+        ``amount``, ``commission``, ``total``, ``created_at``,
+        ``executed_at``, ``balance_after`` (el saldo després del moviment de
+        l'ordre), ``estimated_price``, ``estimated_total`` i
         ``rejection_reason``.
 
     Raises:
@@ -303,7 +305,7 @@ def get_order(
         "side": row["side"],
         "status": row["status"],
         "asset": row["assets"],
-        "units": row["units"],
+        "units": units_text(row["units"]),
         "price": row["price"],
         "amount": row["amount"],
         "commission": row["commission"],

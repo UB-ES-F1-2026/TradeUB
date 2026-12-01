@@ -112,7 +112,7 @@ def test_returns_saved_order_detail(client, make_token, fake_orders):
         "side": "compra",
         "status": "executada",
         "asset": {"id": 7, "name": "Apple", "ticker": "AAPL"},
-        "units": 3,
+        "units": "3",
         "price": 212.4,
         "amount": 637.2,
         "commission": 1,
@@ -219,3 +219,10 @@ def test_rejected_order_has_the_reason(client, make_token, fake_orders):
 
     assert body["status"] == "rebutjada"
     assert body["rejection_reason"] == reason
+
+
+def test_fractional_units_are_exact_text(client, make_token, fake_orders):
+    """Les unitats arriben com a text sense zeros sobrants (US14.1)."""
+    fake_orders(rows=[{**ORDER_ROW, "units": 0.00000001}])
+
+    assert get(client, make_token).json()["units"] == "0.00000001"

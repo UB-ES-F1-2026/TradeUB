@@ -39,6 +39,22 @@ SELL_RESULT_FIELDS = ("price", "balance", "avg_price", "amount", "commission", "
 UNITS_RESULT_FIELDS = ("order_units", "units")
 
 
+def units_text(units) -> str:
+    """Unitats com a text per a l'API, sense zeros sobrants ("3", "0.0125").
+
+    PostgREST retorna el numeric com a número o com a text ("3.00000000"), i
+    un número com 0.00000001 arriba a Python com el float 1e-08. Com a text,
+    el frontend el pot llegir exacte (US14.1).
+    """
+    return f"{Decimal(str(units)).normalize():f}"
+
+
+def format_units(units) -> str:
+    """Unitats per a un text visible: sense zeros sobrants i amb coma decimal
+    ("3", "2,5", "0,0125")."""
+    return units_text(units).replace(".", ",")
+
+
 def _decimal_or_none(value) -> Decimal | None:
     return None if value is None else Decimal(str(value))
 

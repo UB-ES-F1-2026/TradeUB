@@ -254,6 +254,9 @@ def order_movement(movement_type, units, ticker="AAPL", **extra):
         ("venda", 2, "Venda de 2 AAPL"),
         ("compra", "2.50000000", "Compra de 2,5 AAPL"),
         ("venda", "10.00000000", "Venda de 10 AAPL"),
+        # US14.1: fraccions sense zeros sobrants, també si arriben com a float
+        ("compra", "0.01250000", "Compra de 0,0125 AAPL"),
+        ("venda", 0.00000001, "Venda de 0,00000001 AAPL"),
     ],
 )
 def test_buy_and_sell_with_order_show_units_and_ticker(

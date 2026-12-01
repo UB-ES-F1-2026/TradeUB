@@ -46,7 +46,7 @@ def test_unverified_user_returns_403(client, make_token, fake_profile):
 
 @pytest.mark.usefixtures("verified")
 def test_returns_positions_of_token_subject(client, make_token, fake_tables):
-    """Retorna l'actiu i les unitats enteres, filtrades pel sub del token.
+    """Retorna l'actiu i les unitats com a text, filtrades pel sub del token.
     Sense vendes pendents, totes les unitats són lliures."""
     fake_db = fake_tables(
         {
@@ -63,8 +63,8 @@ def test_returns_positions_of_token_subject(client, make_token, fake_tables):
 
     assert response.status_code == 200
     assert response.json() == [
-        {"asset_id": 7, "units": 3, "available_units": 3},
-        {"asset_id": 12, "units": 10, "available_units": 10},
+        {"asset_id": 7, "units": "3", "available_units": "3"},
+        {"asset_id": 12, "units": "10", "available_units": "10"},
     ]
     assert fake_db.eq_args["positions"] == [("user_id", SUBJECT)]
 
@@ -88,8 +88,33 @@ def test_pending_sells_take_units_out_of_the_available_ones(client, make_token, 
     body = client.get(ENDPOINT, headers={"Authorization": f"Bearer {token}"}).json()
 
     assert body == [
-        {"asset_id": 7, "units": 5, "available_units": 2},
-        {"asset_id": 12, "units": 2, "available_units": 2},
+        {"asset_id": 7, "units": "5", "available_units": "2"},
+        {"asset_id": 12, "units": "2", "available_units": "2"},
+    ]
+
+
+@pytest.mark.usefixtures("verified")
+def test_fractional_units_are_exact_text(client, make_token, fake_tables):
+    """Fraccions (US14.1): text exacte i sense zeros sobrants. PostgREST pot
+    retornar 0.00000001 com un número, que Python llegeix com el float 1e-08."""
+    fake_tables(
+        {
+            "positions": [
+                {"asset_id": 7, "units": "0.00055555"},
+                {"asset_id": 12, "units": 0.00000001},
+            ],
+            "orders": [
+                {"side": "venda", "asset_id": 7, "units": "0.00010000", "reserved_amount": None},
+            ],
+        }
+    )
+
+    token = make_token(sub=SUBJECT)
+    body = client.get(ENDPOINT, headers={"Authorization": f"Bearer {token}"}).json()
+
+    assert body == [
+        {"asset_id": 7, "units": "0.00055555", "available_units": "0.00045555"},
+        {"asset_id": 12, "units": "0.00000001", "available_units": "0.00000001"},
     ]
 
 
