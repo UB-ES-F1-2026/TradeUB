@@ -10,7 +10,11 @@ from core.orders import (
     INSUFFICIENT_BALANCE_CODE,
     INSUFFICIENT_UNITS_CODE,
     INVALID_UNITS_CODE,
+    ORDER_NOT_FOUND_CODE,
+    ORDER_NOT_PENDING_CODE,
     buy_asset,
+    cancel_order,
+    execute_due_orders,
     sell_asset,
 )
 
@@ -33,6 +37,8 @@ ORDER_NOT_FOUND_ERROR = "Operació no trobada"
 ORDER_ERROR = "No s'ha pogut recuperar l'operació"
 IDEMPOTENCY_KEY_ERROR = "Falta la clau d'idempotència de l'operació."
 IDEMPOTENCY_KEY_REUSED_ERROR = "Aquesta clau ja s'ha fet servir per a una altra operació."
+ORDER_NOT_CANCELLABLE_ERROR = "Aquesta ordre ja no es pot cancel·lar."
+CANCEL_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."
 
 # Capçalera amb un UUID per operació (US6.6). El frontend el genera en confirmar
 # i el repeteix si torna a enviar la mateixa operació: així no es compra ni es
@@ -244,3 +250,38 @@ def get_order(
         "estimated_total": row.get("estimated_total"),
         "rejection_reason": row.get("rejection_reason"),
     }
+
+
+@router.post("/{order_id}/cancel")
+def cancel_pending_order(
+    order_id: UUID,
+    user=Depends(require_verified_user),
+    admin: Client = Depends(get_admin_client),
+):
+    """Cancel·la una ordre pendent de l'usuari verificat (US6.7).
+
+    Sense PIN (decisió del PO, 25/11): no mou diners, només n'allibera. Abans
+    de cancel·lar s'executen les ordres de l'usuari que ja han tingut
+    l'obertura (#203), perquè no es pugui cancel·lar una ordre que ja s'hauria
+    d'haver executat i que pg_cron encara no ha processat. Les funcions només
+    les pot executar service_role: per això el client d'administració, sempre
+    amb el ``sub`` del token.
+
+    Returns:
+        ``{"order_id", "status"}``, amb l'estat 'cancellada'.
+
+    Raises:
+        HTTPException: 403 si l'usuari no està verificat, 404 si l'ordre no
+            existeix o és d'un altre usuari, 409 si ja no és pendent, 422 si
+            l'id no és un UUID i 500 si la base de dades no l'ha pogut
+            processar.
+    """
+    try:
+        execute_due_orders(admin, user["sub"])
+        return cancel_order(admin, user["sub"], str(order_id))
+    except PostgrestAPIError as e:
+        if e.code == ORDER_NOT_FOUND_CODE:
+            raise HTTPException(status_code=404, detail=ORDER_NOT_FOUND_ERROR) from e
+        if e.code == ORDER_NOT_PENDING_CODE:
+            raise HTTPException(status_code=409, detail=ORDER_NOT_CANCELLABLE_ERROR) from e
+        raise HTTPException(status_code=500, detail=CANCEL_ERROR) from e
