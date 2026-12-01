@@ -15,6 +15,12 @@ set local request.jwt.claim.role = 'service_role';
 create or replace function public.asset_price(p_asset_id bigint, p_at timestamptz default now())
 returns numeric language sql as $$ select close_price_eur from public.assets where id = p_asset_id $$;
 
+-- US6.6: amb el mercat tancat, buy_asset i sell_asset deixen l'ordre pendent, i now() no es pot moure. Aquests tests
+-- proven l'execució immediata: dins d'aquesta transacció el mercat és obert a qualsevol hora, també de nit i el cap de
+-- setmana (les ordres pendents es proven a pending_orders.test.sql)
+create or replace function public.market_is_open(p_asset_type text, p_at timestamptz default now())
+returns boolean language sql stable as $$ select true $$;
+
 create function pg_temp.ok(p_cond boolean, p_name text) returns void
 language plpgsql as $$
 begin
