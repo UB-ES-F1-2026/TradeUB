@@ -86,3 +86,76 @@ def test_pending_orders_are_indexed():
 def test_sql_runner_does_not_skip_the_migration():
     # supabase/tests/run.sh skips every migration whose text mentions that table
     assert "profiles" not in PENDING_SQL.read_text(encoding="utf-8")
+
+
+def function(sql: str, name: str) -> str:
+    match = re.search(rf"create or replace function public\.{name}\(.*?\$\$;", sql)
+    assert match, name
+    return match.group(0)
+
+
+def test_cash_movements_use_the_available_balance():
+    body = function(load_sql(), "process_cash_movement")
+
+    assert (
+        "select coalesce(sum(reserved_amount), 0) into v_reserved from public.orders "
+        "where user_id = p_user_id and status = 'pendent'" in body
+    )
+    assert "if p_amount < 0 and v_new_balance - v_reserved < 0 then" in body
+    assert "errcode = 'p0003'" in body
+    # Reservations are read after locking the account
+    assert body.index("for update") < body.index("into v_reserved")
+
+
+def test_buy_with_market_closed_reserves_and_stays_pending():
+    body = function(load_sql(), "buy_asset")
+    pending = body[body.index("if not public.market_is_open(v_type) then") :]
+
+    assert "if v_balance - v_reserved < v_total then" in pending
+    assert (
+        "insert into public.orders (user_id, asset_id, side, status, units, reserved_amount) "
+        "values (p_user_id, p_asset_id, 'compra', 'pendent', p_units, v_total)" in pending
+    )
+    # The pending branch returns before any cash movement or position change
+    branch = pending[: pending.index("end if; v_balance := public.process_cash_movement(")]
+    assert "process_cash_movement" not in branch
+    assert "public.positions as p" not in branch
+    assert "'status', 'pendent'" in branch
+    assert "'status', 'executada'" in body
+
+
+def test_sell_counts_only_free_units_and_stays_pending():
+    body = function(load_sql(), "sell_asset")
+
+    assert (
+        "select coalesce(sum(units), 0) into v_pending_units from public.orders where user_id = p_user_id "
+        "and asset_id = p_asset_id and side = 'venda' and status = 'pendent'" in body
+    )
+    # The free-units check comes before both branches, so it also applies with the market open
+    assert body.index("if v_free < p_units then") < body.index("if not public.market_is_open(v_type) then")
+    assert (
+        "insert into public.orders (user_id, asset_id, side, status, units) "
+        "values (p_user_id, p_asset_id, 'venda', 'pendent', p_units)" in body
+    )
+    assert "'status', 'pendent'" in body
+    assert "'status', 'executada'" in body
+
+
+def test_pending_orders_still_reject_another_users_token():
+    sql = load_sql()
+
+    for name in ("buy_asset", "sell_asset"):
+        body = function(sql, name)
+        check = "if auth.role() <> 'service_role' and auth.uid() is distinct from p_user_id then"
+        assert check in body, name
+        # Before the market check, so the pending branch cannot skip it
+        assert body.index(check) < body.index("if not public.market_is_open(v_type) then"), name
+        assert "errcode = '42501'" in body, name
+
+
+def test_only_service_role_can_buy_and_sell():
+    sql = load_sql()
+
+    for signature in ("public.buy_asset(uuid, bigint, numeric)", "public.sell_asset(uuid, bigint, numeric)"):
+        assert f"revoke all on function {signature} from public, anon, authenticated" in sql
+        assert f"grant execute on function {signature} to service_role" in sql

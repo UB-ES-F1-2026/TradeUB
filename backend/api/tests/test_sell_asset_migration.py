@@ -60,7 +60,9 @@ def test_locks_account_before_position():
 def test_cannot_sell_more_units_than_held():
     sql = load_current_function()
 
-    assert "if not found or v_held < p_units then" in sql
+    # Since US6.6 the limit is the free units: those held minus pending sells
+    assert "v_free := coalesce(v_held, 0) - v_pending_units" in sql
+    assert "if v_free < p_units then" in sql
     assert "errcode = 'p0005'" in sql
 
 
