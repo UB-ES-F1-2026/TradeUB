@@ -20,7 +20,7 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
     data-test="portfolio-summary"
   >
     <div>
-      <p class="summary__label eyebrow">
+      <p class="summary__label">
         Valor total
       </p>
       <p
@@ -62,8 +62,8 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
 <style scoped>
 .summary {
   display: grid;
-  gap: var(--tub-space-5);
-  padding: var(--tub-space-6);
+  gap: var(--tub-space-4);
+  padding: var(--tub-space-5) var(--tub-space-6);
   border-radius: var(--tub-radius-xl);
   background: var(--tub-gradient-brand);
   box-shadow: var(--tub-shadow-card);
@@ -78,10 +78,11 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
   font-weight: var(--tub-display-weight);
   letter-spacing: var(--tub-tracking-tight);
 }
+/* Import invertit i guany junts a l'esquerra, no repartits a mig ample */
 .summary__split {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--tub-space-4);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tub-space-4) var(--tub-space-7);
   margin: 0;
   padding-top: var(--tub-space-4);
   border-top: 1px solid var(--tub-border-on-dark);
@@ -92,7 +93,7 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
 }
 .summary__amount {
   font-size: var(--tub-text-lg);
-  font-weight: 600;
+  font-weight: 700;
 }
 .summary__pct {
   margin-left: var(--tub-space-2);
@@ -107,7 +108,7 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
 
 @media (max-width: 900px) {
   .summary {
-    padding: var(--tub-space-5);
+    padding: var(--tub-space-4) var(--tub-space-5);
   }
   .summary__total {
     font-size: var(--tub-text-xl);

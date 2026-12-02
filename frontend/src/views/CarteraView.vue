@@ -113,7 +113,16 @@ const rows = computed(() =>
       </UiCard>
 
       <template v-else>
-        <PortfolioSummary :positions="livePositions" />
+        <!-- Resum als 2/3 esquerres; el terç dret és per a la distribució de US8.7, que substituirà el placeholder -->
+        <div class="overview">
+          <PortfolioSummary :positions="livePositions" />
+          <div
+            class="overview__placeholder"
+            aria-hidden="true"
+          >
+            Espai per a la distribució (US8.7)
+          </div>
+        </div>
 
         <UiCard padding="md">
           <table class="positions">
@@ -228,6 +237,23 @@ const rows = computed(() =>
   color: var(--tub-text);
 }
 
+.overview {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: var(--tub-space-5);
+}
+.overview__placeholder {
+  display: grid;
+  place-items: center;
+  padding: var(--tub-space-4);
+  border: 1px dashed var(--tub-border-strong);
+  border-radius: var(--tub-radius-xl);
+  background: var(--tub-surface);
+  color: var(--tub-text-muted);
+  font-size: var(--tub-text-sm);
+  text-align: center;
+}
+
 .positions {
   width: 100%;
   border-collapse: collapse;
@@ -280,6 +306,12 @@ const rows = computed(() =>
 }
 
 @media (max-width: 900px) {
+  .overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .overview__placeholder {
+    display: none;
+  }
   /* Cada posició passa a ser un bloc: actiu i valor a dalt, detall i resultat a sota */
   .positions thead {
     display: none;
