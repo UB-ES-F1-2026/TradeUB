@@ -1,8 +1,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import PortfolioSummary from '../components/PortfolioSummary.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
+import { useLivePrices } from '../composables/useLivePrices'
 import { usePortfolioStore } from '../stores/portfolio'
 import { useVerificationStore } from '../stores/verification'
 import { assetTypeLabel } from '../utils/assets'
@@ -32,8 +34,20 @@ onMounted(async () => {
   if (verification.canOperate) portfolio.fetchPositions()
 })
 
+// Preus en directe (US8.1): cada preu nou substitueix el de GET /account/positions i recalcula files i resum. Amb el
+// mercat tancat el preu no es mou, i en sortir de la vista el composable s'atura
+const { quotes } = useLivePrices(() => portfolio.positions.map((position) => position.asset_id))
+const withLivePrice = (position) => {
+  const price = quotes.value[position.asset_id]?.price
+  return price == null ? position : { ...position, price }
+}
+
+// L'ordre per valor de mercat només es calcula en carregar: amb els preus en directe les files no canvien de lloc
+const sorted = computed(() => sortByMarketValue(portfolio.positions))
+const livePositions = computed(() => sorted.value.map(withLivePrice))
+
 const rows = computed(() =>
-  sortByMarketValue(portfolio.positions).map((position) => {
+  livePositions.value.map((position) => {
     const amount = gainLoss(position)
     return {
       ...position,
@@ -98,95 +112,96 @@ const rows = computed(() =>
         </UiButton>
       </UiCard>
 
-      <UiCard
-        v-else
-        padding="md"
-      >
-        <table class="positions">
-          <thead>
-            <tr class="eyebrow">
-              <th scope="col">
-                Actiu
-              </th>
-              <th
-                scope="col"
-                class="positions__num"
+      <template v-else>
+        <PortfolioSummary :positions="livePositions" />
+
+        <UiCard padding="md">
+          <table class="positions">
+            <thead>
+              <tr class="eyebrow">
+                <th scope="col">
+                  Actiu
+                </th>
+                <th
+                  scope="col"
+                  class="positions__num"
+                >
+                  Unitats
+                </th>
+                <th
+                  scope="col"
+                  class="positions__num"
+                >
+                  Preu mitjà
+                </th>
+                <th
+                  scope="col"
+                  class="positions__num"
+                >
+                  Preu actual
+                </th>
+                <th
+                  scope="col"
+                  class="positions__num"
+                >
+                  Valor de mercat
+                </th>
+                <th
+                  scope="col"
+                  class="positions__num"
+                >
+                  Guany / pèrdua
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in rows"
+                :key="row.asset_id"
+                class="positions__row"
+                data-test="position-row"
               >
-                Unitats
-              </th>
-              <th
-                scope="col"
-                class="positions__num"
-              >
-                Preu mitjà
-              </th>
-              <th
-                scope="col"
-                class="positions__num"
-              >
-                Preu actual
-              </th>
-              <th
-                scope="col"
-                class="positions__num"
-              >
-                Valor de mercat
-              </th>
-              <th
-                scope="col"
-                class="positions__num"
-              >
-                Guany / pèrdua
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              v-for="row in rows"
-              :key="row.asset_id"
-              class="positions__row"
-              data-test="position-row"
-            >
-              <td class="positions__asset">
-                <span class="positions__main">{{ row.name }}</span>
-                <span class="positions__sub">{{ row.ticker }} · {{ assetTypeLabel(row.type) }}</span>
-              </td>
-              <td
-                class="positions__num positions__units tabular"
-                data-test="position-units"
-              >
-                <span class="positions__label">Unitats </span>{{ row.units }}
-              </td>
-              <td
-                class="positions__num positions__avg tabular"
-                data-test="position-avg-price"
-              >
-                <span class="positions__label">Preu mitjà </span>{{ formatCurrency(Number(row.avg_price)) }}
-              </td>
-              <td
-                class="positions__num positions__price tabular"
-                data-test="position-price"
-              >
-                <span class="positions__label">Preu actual </span>{{ formatCurrency(Number(row.price)) }}
-              </td>
-              <td
-                class="positions__num positions__value tabular"
-                data-test="position-value"
-              >
-                {{ formatCurrency(row.value) }}
-              </td>
-              <td
-                class="positions__num positions__result tabular"
-                :class="`positions__result--${row.trend}`"
-                data-test="position-result"
-              >
-                <span class="positions__main">{{ formatGainLoss(row.amount) }}</span>
-                <span class="positions__sub">{{ formatGainLossPct(row.pct, row.amount) }}</span>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </UiCard>
+                <td class="positions__asset">
+                  <span class="positions__main">{{ row.name }}</span>
+                  <span class="positions__sub">{{ row.ticker }} · {{ assetTypeLabel(row.type) }}</span>
+                </td>
+                <td
+                  class="positions__num positions__units tabular"
+                  data-test="position-units"
+                >
+                  <span class="positions__label">Unitats </span>{{ row.units }}
+                </td>
+                <td
+                  class="positions__num positions__avg tabular"
+                  data-test="position-avg-price"
+                >
+                  <span class="positions__label">Preu mitjà </span>{{ formatCurrency(Number(row.avg_price)) }}
+                </td>
+                <td
+                  class="positions__num positions__price tabular"
+                  data-test="position-price"
+                >
+                  <span class="positions__label">Preu actual </span>{{ formatCurrency(Number(row.price)) }}
+                </td>
+                <td
+                  class="positions__num positions__value tabular"
+                  data-test="position-value"
+                >
+                  {{ formatCurrency(row.value) }}
+                </td>
+                <td
+                  class="positions__num positions__result tabular"
+                  :class="`positions__result--${row.trend}`"
+                  data-test="position-result"
+                >
+                  <span class="positions__main">{{ formatGainLoss(row.amount) }}</span>
+                  <span class="positions__sub">{{ formatGainLossPct(row.pct, row.amount) }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </UiCard>
+      </template>
     </template>
 
     <VerificationRequired

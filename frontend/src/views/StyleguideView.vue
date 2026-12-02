@@ -30,7 +30,7 @@ const feedItems = [
 const groups = [
   { name: 'Marca', tokens: ['navy', 'navy-2', 'navy-3', 'green', 'green-dark', 'green-light', 'green-soft'] },
   { name: 'Text i superfícies', tokens: ['text', 'text-2', 'text-muted', 'bg', 'surface', 'surface-2', 'border'] },
-  { name: 'Estats', tokens: ['danger', 'success-text', 'info-text', 'warning-text'] },
+  { name: 'Estats', tokens: ['danger', 'danger-light', 'success-text', 'info-text', 'warning-text'] },
 ]
 </script>
 
