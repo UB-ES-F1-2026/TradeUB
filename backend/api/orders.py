@@ -12,6 +12,7 @@ from core.orders import (
     buy_asset,
     sell_asset,
 )
+from core.realized_pnl import calculate_realized_pnl
 
 from .deps import (
     get_admin_client,
@@ -132,7 +133,8 @@ def create_sell_order(
 # Columnes del detall: l'actiu i el saldo posterior arriben amb embeds de
 # PostgREST per les FK asset_id i cash_movement_id, en una sola consulta.
 ORDER_DETAIL_COLUMNS = (
-    "id, side, status, units, price, amount, commission, total, created_at, "
+    "id, side, status, units, price, amount, commission, total, "
+    "avg_price_at_execution, created_at, "
     "executed_at, assets(id, name, ticker), cash_movements(balance_after)"
 )
 
@@ -185,6 +187,15 @@ def get_order(
         "amount": row["amount"],
         "commission": row["commission"],
         "total": row["total"],
+        "realized_pnl": (
+            str(calculate_realized_pnl(
+                row["total"], row["avg_price_at_execution"], row["units"]
+            ))
+            if row["side"] == "venda"
+            and row["status"] == "executada"
+            and row.get("avg_price_at_execution") is not None
+            else None
+        ),
         "created_at": row["created_at"],
         "executed_at": row["executed_at"],
         "balance_after": movement.get("balance_after"),
