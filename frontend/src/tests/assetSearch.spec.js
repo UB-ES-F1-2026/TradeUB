@@ -16,6 +16,8 @@ import { SEARCH_DELAY_MS } from '../utils/assets'
 const AT = '2026-11-30T11:37:05+00:00'
 const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', price: 212.4, price_at: AT, daily_change_pct: 0.85, market_open: true }
 const MSCI = { id: 9, name: 'iShares Core MSCI World', ticker: 'IWDA', type: 'etf', price: 98.75, price_at: AT, daily_change_pct: -0.41, market_open: true }
+// Les criptomonedes (US5.7) cotitzen a tota hora: market_open sempre és cert
+const BTC = { id: 21, name: 'Bitcoin', ticker: 'BTC', type: 'cripto', price: 85432.1, price_at: AT, daily_change_pct: 1.2, market_open: true }
 const TEF = { id: 11, name: 'Telefónica', ticker: 'TEF', type: 'accio', price: 4.31, price_at: AT, daily_change_pct: 0, market_open: true }
 
 // Fa passar el retard de la cerca (amb rellotge fals, perquè un CI lent no el desquadri) i espera la resposta
@@ -46,6 +48,21 @@ describe('AssetSearch', () => {
     vi.useRealTimers()
   })
 
+  // US17.1 C6: Actius omple el cercador amb el ticker d'un avís i la llista en mostra el resultat
+  it('quan el pare omple el text de la cerca, el mostra al camp i cerca', async () => {
+    apiGet.mockResolvedValue([APPLE])
+    const wrapper = mount(AssetSearch)
+    await flushPromises()
+
+    await wrapper.setProps({ query: 'AAPL' })
+    await vi.advanceTimersByTimeAsync(SEARCH_DELAY_MS)
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="asset-search"]').element.value).toBe('AAPL')
+    expect(apiGet).toHaveBeenLastCalledWith('/assets?q=AAPL')
+    expect(results(wrapper)).toHaveLength(1)
+  })
+
   it('en obrir-se mostra tot el catàleg amb el tipus traduït', async () => {
     apiGet.mockResolvedValue([APPLE, MSCI])
     const wrapper = mount(AssetSearch)
@@ -73,6 +90,20 @@ describe('AssetSearch', () => {
     expect(rows.map((r) => plain(r.get('[data-test="asset-change"]').text()))).toEqual(['+0,85 %', '−0,41 %', '0,00 %'])
     expect(rows.map((r) => r.get('[data-test="asset-time"]').text())).toEqual(['12:37:05', '12:37:05', '12:37:05'])
     expect(wrapper.find('[data-test="market-closed"]').exists()).toBe(false)
+  })
+
+  // US5.7: la cripto surt com la resta d'actius, amb el tipus "Cripto", el preu alt sencer i l'hora del preu, i mai
+  // amb la lluna, ni quan les accions tenen el mercat tancat
+  it('mostra les criptomonedes amb el tipus "Cripto" i sense "Mercat tancat"', async () => {
+    const closed = { ...APPLE, market_open: false, price_at: '2026-11-27T21:59:59+00:00' }
+    apiGet.mockResolvedValue([closed, BTC])
+    const wrapper = mount(AssetSearch)
+    await flushPromises()
+
+    const [apple, btc] = wrapper.findAll('[data-test="asset-result"]')
+    expect(apple.find('[data-test="market-closed"]').exists()).toBe(true)
+    expect(results(wrapper)[1]).toBe('Bitcoin BTC Cripto 85.432,10 € 12:37:05 +1,20 %')
+    expect(btc.find('[data-test="market-closed"]').exists()).toBe(false)
   })
 
   it('si falta una dada de la cotització, aquell camp mostra "No disponible"', async () => {

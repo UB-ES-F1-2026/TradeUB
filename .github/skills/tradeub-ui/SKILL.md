@@ -79,6 +79,13 @@ modificar-la.
   ...
   <template #footer><UiButton variant="secondary" @click="obert = false">Tanca</UiButton></template>
 </UiDialog>
+
+<!-- Cinta de targetes (components/MarketFeed.vue, no és un Ui*): el contingut va al slot "item".
+     Es desplaça de manera contínua (seconds-per-card); s'atura amb el ratolí, el focus del teclat o "Atura";
+     amb moviment reduït no es mou sola i es desplaça a mà -->
+<MarketFeed :items="[{ id: 1, ... }]" label="Actualitat del mercat" :seconds-per-card="6">
+  <template #item="{ item }">...</template>
+</MarketFeed>
 ```
 
 ## Com canviar l'estil de tota l'app

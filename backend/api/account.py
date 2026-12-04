@@ -72,47 +72,73 @@ def get_balance(
 def list_positions(
     user=Depends(require_verified_user),
     db: Client = Depends(get_user_client),
+    admin: Client = Depends(get_admin_client),
 ):
-    """Posicions de l'usuari verificat: actiu i unitats (US6.2).
+    """Posicions de l'usuari verificat amb les dades i el preu de l'actiu (US6.2, US8.2).
 
-    La pantalla de venda les fa servir per saber quins actius es poden vendre
-    i quantes unitats com a màxim. Es filtra pel ``sub`` del token, i la RLS de
-    ``positions`` tampoc deixa llegir les d'un altre usuari.
+    La pantalla de venda en fa servir ``asset_id``, ``units`` i
+    ``available_units``, i la Cartera la
+    resta. Les posicions es filtren pel ``sub`` del token, i la RLS de
+    ``positions`` tampoc deixa llegir les d'un altre usuari. El preu surt de
+    ``asset_quotes``, la mateixa vista que la cerca, i només la pot llegir
+    ``service_role``: per això és una segona consulta amb el client
+    d'administració.
 
     Returns:
-        Llista de ``{"asset_id", "units", "available_units"}``. ``units`` és
-        un enter: les posicions només admeten unitats enteres (#126).
-        ``available_units`` són les unitats lliures, sense les de les vendes
-        pendents (US6.6). Sense posicions, llista buida.
+        Llista de ``{"asset_id", "units", "available_units", "avg_price",
+        "name", "ticker", "type", "price"}``. ``units`` és un enter: les
+        posicions només admeten unitats enteres (#126). ``available_units`` són
+        les unitats lliures, sense les de les vendes pendents (US6.6).
+        ``avg_price`` i ``price`` són text, perquè els imports no passin per
+        float. Sense posicions, llista buida.
 
     Raises:
         HTTPException: 403 si l'usuari no està verificat i 500 si no es poden
-            llegir les posicions.
+            llegir les posicions o la cotització dels actius.
     """
     try:
-        response = (
+        positions = (
             db.table("positions")
-            .select("asset_id, units")
+            .select("asset_id, units, avg_price")
             .eq("user_id", user["sub"])
             .execute()
-        )
-        _, pending_units = pending_reservations(db, user["sub"]) if response.data else (None, {})
+        ).data
+        quotes = (
+            admin.table("asset_quotes")
+            .select("id, name, ticker, type, price")
+            .in_("id", [row["asset_id"] for row in positions])
+            .execute()
+        ).data if positions else []
+        _, pending_units = pending_reservations(db, user["sub"]) if positions else (None, {})
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'han pogut recuperar les posicions"
         ) from e
-    # PostgREST retorna el numeric com a número o com a text ("3.00000000")
-    positions = []
-    for row in response.data:
+
+    quotes_by_id = {quote["id"]: quote for quote in quotes}
+    result = []
+    for row in positions:
+        quote = quotes_by_id.get(row["asset_id"])
+        if quote is None:
+            # positions.asset_id té FK a assets: només passa si la vista falla
+            raise HTTPException(
+                status_code=500, detail="No s'han pogut recuperar les posicions"
+            )
+        # PostgREST retorna el numeric com a número o com a text ("3.00000000")
         units = Decimal(str(row["units"]))
-        positions.append(
+        result.append(
             {
                 "asset_id": row["asset_id"],
                 "units": int(units),
                 "available_units": int(units - pending_units.get(row["asset_id"], 0)),
+                "avg_price": str(Decimal(str(row["avg_price"]))),
+                "name": quote["name"],
+                "ticker": quote["ticker"],
+                "type": quote["type"],
+                "price": str(Decimal(str(quote["price"]))),
             }
         )
-    return positions
+    return result
 
 
 # Límits de cada ingrés (US3.2)
