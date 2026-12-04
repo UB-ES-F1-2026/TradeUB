@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
+import MarketClosedNotice from './MarketClosedNotice.vue'
 import PinDialog from './PinDialog.vue'
 import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
@@ -55,10 +56,11 @@ const unitsFieldError = computed(() => {
 // Sense preu (no hauria de passar) no hi ha revisió
 const hasPrice = computed(() => Number.isFinite(Number.parseFloat(props.asset.price)))
 
-// Amb unitats vàlides es mostra la revisió. Amb el saldo desconegut no es bloqueja: ho comprova el backend
+// Amb unitats vàlides es mostra la revisió. Es compara amb el saldo disponible, sense el reservat per les compres
+// pendents (US6.6). Amb el saldo desconegut no es bloqueja: ho comprova el backend
 const quote = computed(() => {
   if (units.value === null || !hasPrice.value) return null
-  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.balance : null)
+  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.available : null)
 })
 
 const insufficientMessage = computed(() => {
@@ -66,9 +68,11 @@ const insufficientMessage = computed(() => {
   return insufficientBalanceError(quote.value.missing, account.currency)
 })
 
+// Canviar les unitats és una operació nova: necessita una clau d'idempotència nova
 function clearUnitsMessages() {
   unitsServerError.value = ''
   serverError.value = ''
+  idempotencyKey.value = null
 }
 
 // --- PIN -----------------------------------------------------------------------------------------------------
@@ -76,10 +80,20 @@ function clearUnitsMessages() {
 // del PIN els resol el diàleg; la resta els rep showBuyError
 const pinOpen = ref(false)
 
+// Clau d'idempotència de la compra (US6.6). Es genera en prémer "Continua" i es reutilitza si l'usuari torna a
+// confirmar la mateixa compra després d'un error: si la primera petició s'havia fet, el backend retorna la mateixa
+// ordre en lloc de comprar dues vegades
+const idempotencyKey = ref(null)
+
+// Amb el mercat tancat, l'ordre queda pendent i el diàleg del PIN ho avisa
+const marketClosed = computed(() => props.asset.market_open === false)
+
 function continueToPin() {
   submitted.value = true
-  clearUnitsMessages()
+  unitsServerError.value = ''
+  serverError.value = ''
   if (unitsFieldError.value || insufficientMessage.value) return
+  idempotencyKey.value ??= crypto.randomUUID()
   pinOpen.value = true
 }
 
@@ -89,11 +103,13 @@ function cancelPin() {
 }
 
 // El diàleg la crida amb el PIN escrit
-const buy = (pin) => account.buy(props.asset.id, units.value, pin)
+const buy = (pin) => account.buy(props.asset.id, units.value, pin, idempotencyKey.value)
 
-// El saldo nou i la posició ja són al store. La targeta es tanca sense missatge d'èxit
+// El saldo nou (o el reservat, si l'ordre ha quedat pendent) i la posició ja són al store. La targeta es tanca
+// sense missatge d'èxit
 function onBought() {
   pinOpen.value = false
+  idempotencyKey.value = null
   emit('close')
 }
 
@@ -199,7 +215,7 @@ function showBuyError(e) {
           v-if="quote.remaining !== null && quote.enough"
           class="buy__row"
         >
-          <dt>Saldo restant</dt>
+          <dt>Saldo disponible restant</dt>
           <dd
             class="tabular"
             data-test="buy-remaining"
@@ -246,6 +262,12 @@ function showBuyError(e) {
       <template v-if="quote">
         {{ unitsText(units) }} de {{ asset.ticker }} per
         <span class="tabular">{{ format(quote.total) }}</span>
+      </template>
+      <template
+        v-if="marketClosed"
+        #notice
+      >
+        <MarketClosedNotice />
       </template>
     </PinDialog>
   </UiCard>

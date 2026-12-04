@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
+import MarketClosedNotice from './MarketClosedNotice.vue'
 import PinDialog from './PinDialog.vue'
 import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
@@ -31,8 +32,16 @@ const account = useAccountStore()
 const format = (amount) => formatCurrency(amount, account.currency)
 const unitsText = (units) => (units === 1 ? '1 unitat' : `${units} unitats`)
 
-// Unitats de la posició: el màxim que es pot vendre
+// Unitats de la posició i, d'aquestes, les lliures (US6.6): les que no estan compromeses en vendes pendents. Només
+// es poden vendre les lliures
 const held = computed(() => account.unitsHeld(props.asset.id))
+const free = computed(() => account.unitsAvailable(props.asset.id))
+
+const unitsHint = computed(() => {
+  const pending = held.value - free.value
+  if (pending <= 0) return `Tens ${unitsText(held.value)}. Només unitats enteres.`
+  return `Tens ${unitsText(held.value)}, ${pending} en ordres pendents. Només unitats enteres.`
+})
 
 // Avís a dalt de la targeta: error de base de dades, actiu inexistent o usuari sense permís
 const serverError = ref('')
@@ -45,12 +54,12 @@ const unitsServerError = ref('')
 const units = computed(() => parseUnits(unitsInput.value))
 
 // Com a la compra sense saldo, "Continua" queda desactivat mentre es demanen més unitats de les que es tenen
-const tooManyUnits = computed(() => units.value !== null && units.value > held.value)
+const tooManyUnits = computed(() => units.value !== null && units.value > free.value)
 
 // L'excés d'unitats s'avisa mentre s'escriu; la resta d'errors, en prémer "Continua"
 const unitsFieldError = computed(() => {
   if (unitsServerError.value) return unitsServerError.value
-  const error = sellUnitsError(unitsInput.value, held.value)
+  const error = sellUnitsError(unitsInput.value, free.value)
   if (error === SELL_INSUFFICIENT_UNITS_ERROR) return error
   return submitted.value ? error : ''
 })
@@ -64,9 +73,11 @@ const quote = computed(() => {
   return sellQuote(units.value, props.asset.price)
 })
 
+// Canviar les unitats és una operació nova: necessita una clau d'idempotència nova
 function clearUnitsMessages() {
   unitsServerError.value = ''
   serverError.value = ''
+  idempotencyKey.value = null
 }
 
 // --- PIN -----------------------------------------------------------------------------------------------------
@@ -74,10 +85,19 @@ function clearUnitsMessages() {
 // diàleg; la resta els rep showSellError
 const pinOpen = ref(false)
 
+// Clau d'idempotència de la venda (US6.6), com a la compra: es genera en prémer "Continua" i es reutilitza si
+// l'usuari torna a confirmar la mateixa venda després d'un error
+const idempotencyKey = ref(null)
+
+// Amb el mercat tancat, l'ordre queda pendent i el diàleg del PIN ho avisa
+const marketClosed = computed(() => props.asset.market_open === false)
+
 function continueToPin() {
   submitted.value = true
-  clearUnitsMessages()
+  unitsServerError.value = ''
+  serverError.value = ''
   if (unitsFieldError.value) return
+  idempotencyKey.value ??= crypto.randomUUID()
   pinOpen.value = true
 }
 
@@ -87,11 +107,12 @@ function cancelPin() {
 }
 
 // El diàleg la crida amb el PIN escrit
-const sell = (pin) => account.sell(props.asset.id, units.value, pin)
+const sell = (pin) => account.sell(props.asset.id, units.value, pin, idempotencyKey.value)
 
 // El saldo nou i la posició ja són al store. La targeta es tanca sense missatge d'èxit
 function onSold() {
   pinOpen.value = false
+  idempotencyKey.value = null
   emit('close')
 }
 
@@ -153,7 +174,7 @@ function showSellError(e) {
         label="Unitats"
         inputmode="numeric"
         placeholder="0"
-        :hint="`Tens ${unitsText(held)}. Només unitats enteres.`"
+        :hint="unitsHint"
         :error="unitsFieldError"
         data-test="sell-units"
         @update:model-value="clearUnitsMessages"
@@ -224,6 +245,12 @@ function showSellError(e) {
       <template v-if="quote">
         {{ unitsText(units) }} de {{ asset.ticker }}. Rebràs
         <span class="tabular">{{ format(quote.net) }}</span>
+      </template>
+      <template
+        v-if="marketClosed"
+        #notice
+      >
+        <MarketClosedNotice />
       </template>
     </PinDialog>
   </UiCard>

@@ -161,6 +161,16 @@ describe('WithdrawalForm', () => {
       expect(wrapper.text()).toContain("per completar l'operació")
       expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(false)
     })
+
+    it('el reservat per les ordres pendents no es pot retirar (US6.6)', async () => {
+      const { wrapper } = await mountForm({ balance: 100 })
+      useAccountStore().reserved = 80
+
+      await continueWith(wrapper, '25,50')
+
+      expect(wrapper.text()).toContain('Saldo insuficient. Et falten 5,50')
+      expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(false)
+    })
   })
 
   describe('PIN', () => {

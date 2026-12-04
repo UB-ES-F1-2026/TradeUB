@@ -1,17 +1,26 @@
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
 
-// Detall d'una compra o venda (US6.5), tal com el retorna GET /orders/{id}. Tot surt de l'ordre desada en executar-la:
-// no es recalcula res amb el preu actual de l'actiu
+// Detall d'una compra o venda (US6.5), tal com el retorna GET /orders/{id}. Tot surt de l'ordre desada: no es
+// recalcula res amb el preu actual de l'actiu
 
 export const ORDER_LOAD_ERROR = "No s'ha pogut carregar el detall de l'operació. Torna-ho a provar."
 
+// Avís del diàleg del PIN amb el mercat de l'actiu tancat (US6.6, MarketClosedNotice)
+export const MARKET_CLOSED_NOTICE = "El mercat està tancat. L'ordre s'executarà a l'obertura al preu d'aquell moment."
+
 const SIDE_LABELS = { compra: 'Compra', venda: 'Venda' }
-// En aquesta US totes les ordres són executades; US6.6 i US6.7 hi afegeixen "pendent" i "cancel·lada"
-const STATUS_LABELS = { executada: 'Executada' }
+
+// Estats d'una ordre (US6.6): amb el mercat tancat queda pendent i, a l'obertura, s'executa o es rebutja per falta de
+// saldo. US6.7 hi afegeix "cancel·lada"
+export const ORDER_STATUS = { executed: 'executada', pending: 'pendent', rejected: 'rebutjada' }
+const STATUS_LABELS = { executada: 'Executada', pendent: 'Pendent', rebutjada: 'Rebutjada' }
+// Variant de UiBadge de cada estat
+const STATUS_VARIANTS = { executada: 'success', pendent: 'warning', rebutjada: 'danger' }
 
 export const orderSideLabel = (side) => SIDE_LABELS[side] ?? side
 export const orderStatusLabel = (status) => STATUS_LABELS[status] ?? status
+export const orderStatusVariant = (status) => STATUS_VARIANTS[status] ?? 'neutral'
 
 // Les unitats arriben com a numeric(20, 8): "3.00000000" → "3". Només s'admeten enteres, però es mostren igualment
 // els decimals que hi hagi
@@ -30,60 +39,90 @@ export function formatOrderPrice(price) {
   }).format(Number(price))
 }
 
-// Data i hora de l'execució, a l'hora local de l'usuari: "13/11/2026 · 10:42"
+const formatDateTime = (iso) => `${formatMovementDate(iso)} · ${formatMovementTime(iso)}`
+
+// Data i hora de l'execució, a l'hora local de l'usuari: "13/11/2026 · 10:42". Sense execució, la de l'ordre
 export function formatOrderDateTime(order) {
-  const at = order.executed_at ?? order.created_at
-  return `${formatMovementDate(at)} · ${formatMovementTime(at)}`
+  return formatDateTime(order.executed_at ?? order.created_at)
 }
 
 // Detall en forma de rebut (variant B dels mocks): a dalt l'import amb signe, el concepte i l'estat; a sota, les
 // caixes "Operació" i "Imports". `total` és el que s'ha carregat al saldo en una compra (import + comissió) i el que
-// s'hi ha abonat en una venda (import − comissió)
+// s'hi ha abonat en una venda (import − comissió).
+// Una ordre pendent o rebutjada (US6.6) no té preu ni imports reals: es mostren el preu i el total estimats del
+// moment de crear-la, i cap saldo resultant. La rebutjada també mostra el motiu
 export function orderDetail(order) {
   const money = (value) => formatCurrency(Number(value))
   const isSale = order.side === 'venda'
+  const executed = order.status === ORDER_STATUS.executed
   const units = formatUnits(order.units)
-  return {
-    // La compra treu diners del saldo (−) i la venda n'hi posa (+), com a l'historial
-    headline: formatSignedAmount(isSale ? order.total : -Number(order.total)),
-    trend: isSale ? 'up' : 'down',
-    concept: `${orderSideLabel(order.side)} de ${units} ${order.asset.ticker}`,
-    status: orderStatusLabel(order.status),
-    operation: [
-      { key: 'side', label: 'Tipus', value: orderSideLabel(order.side) },
-      { key: 'asset', label: 'Actiu', value: `${order.asset.name} · ${order.asset.ticker}` },
-      { key: 'units', label: 'Unitats', value: units, numeric: true },
+  const total = executed ? order.total : order.estimated_total
+
+  const operation = [
+    { key: 'side', label: 'Tipus', value: orderSideLabel(order.side) },
+    { key: 'asset', label: 'Actiu', value: `${order.asset.name} · ${order.asset.ticker}` },
+    { key: 'units', label: 'Unitats', value: units, numeric: true },
+  ]
+  if (executed) {
+    operation.push(
       { key: 'price', label: "Preu d'execució", value: formatOrderPrice(order.price), numeric: true },
       { key: 'date', label: 'Data i hora', value: formatOrderDateTime(order), numeric: true },
-    ],
-    amounts: [
-      // C2: "Import (unitats × preu)"
-      {
-        key: 'amount',
-        label: `Import (${units} × ${formatOrderPrice(order.price)})`,
-        value: money(order.amount),
-        numeric: true,
-      },
-      // A la venda la comissió es resta de l'import: es mostra en negatiu
-      {
-        key: 'commission',
-        label: 'Comissió',
-        value: isSale ? formatSignedAmount(-Number(order.commission)) : money(order.commission),
-        numeric: true,
-      },
-      {
-        key: 'total',
-        label: isSale ? 'Import net abonat' : 'Total carregat',
-        value: money(order.total),
-        numeric: true,
-        strong: true,
-      },
-      {
-        key: 'balance',
-        label: 'Saldo resultant',
-        value: order.balance_after === null || order.balance_after === undefined ? '—' : money(order.balance_after),
-        numeric: true,
-      },
-    ],
+    )
+    // Una ordre que ha estat pendent s'executa a l'obertura, més tard que quan es va crear
+    if (order.estimated_price !== null && order.estimated_price !== undefined) {
+      operation.push({ key: 'created', label: "Data de l'ordre", value: formatDateTime(order.created_at), numeric: true })
+    }
+  } else {
+    operation.push(
+      { key: 'price', label: 'Preu estimat', value: formatOrderPrice(order.estimated_price), numeric: true },
+      { key: 'date', label: "Data de l'ordre", value: formatDateTime(order.created_at), numeric: true },
+    )
+    if (order.rejection_reason) {
+      operation.push({ key: 'reason', label: 'Motiu', value: order.rejection_reason })
+    }
+  }
+
+  const amounts = executed
+    ? [
+        // C2: "Import (unitats × preu)"
+        {
+          key: 'amount',
+          label: `Import (${units} × ${formatOrderPrice(order.price)})`,
+          value: money(order.amount),
+          numeric: true,
+        },
+        // A la venda la comissió es resta de l'import: es mostra en negatiu
+        {
+          key: 'commission',
+          label: 'Comissió',
+          value: isSale ? formatSignedAmount(-Number(order.commission)) : money(order.commission),
+          numeric: true,
+        },
+        {
+          key: 'total',
+          label: isSale ? 'Import net abonat' : 'Total carregat',
+          value: money(order.total),
+          numeric: true,
+          strong: true,
+        },
+        {
+          key: 'balance',
+          label: 'Saldo resultant',
+          value: order.balance_after === null || order.balance_after === undefined ? '—' : money(order.balance_after),
+          numeric: true,
+        },
+      ]
+    : [{ key: 'total', label: 'Total estimat', value: money(order.estimated_total), numeric: true, strong: true }]
+
+  return {
+    // La compra treu diners del saldo (−) i la venda n'hi posa (+), com a l'historial
+    headline: formatSignedAmount(isSale ? total : -Number(total)),
+    // Una ordre no executada no ha mogut diners: l'import no va en verd ni en vermell
+    trend: executed ? (isSale ? 'up' : 'down') : 'neutral',
+    concept: `${orderSideLabel(order.side)} de ${units} ${order.asset.ticker}`,
+    status: orderStatusLabel(order.status),
+    statusVariant: orderStatusVariant(order.status),
+    operation,
+    amounts,
   }
 }

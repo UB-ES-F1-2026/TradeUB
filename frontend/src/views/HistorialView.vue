@@ -1,8 +1,8 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import OrderDetailDialog from '../components/OrderDetailDialog.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
-import { UiAlert, UiButton, UiCard, UiInput, UiPage, UiSelect } from '../components/ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiPage, UiSelect } from '../components/ui'
 import { useMovementsStore } from '../stores/movements'
 import { useVerificationStore } from '../stores/verification'
 import { formatCurrency } from '../utils/currency'
@@ -12,8 +12,11 @@ import {
   formatMovementTime,
   formatSignedAmount,
   isIncoming,
+  isPendingMovement,
+  movementStatus,
   movementTypeLabel,
 } from '../utils/movements'
+import { orderStatusLabel, orderStatusVariant } from '../utils/orders'
 
 // L'historial només està disponible amb la identitat verificada i els termes acceptats (US2.4).
 // El backend també ho comprova a GET /account/movements
@@ -39,6 +42,24 @@ const openOrderId = ref(null)
 
 function openOrder(movement) {
   if (movement.order_id) openOrderId.value = movement.order_id
+}
+
+// Les ordres pendents (US6.6) van en un grup a dalt, que s'amaga si no n'hi ha cap. El backend ja les retorna
+// primer; aquí només se separen. Sense pendents, la llista no porta títols de grup
+const groups = computed(() => {
+  const pending = movements.movements.filter(isPendingMovement)
+  const rest = movements.movements.filter((movement) => !isPendingMovement(movement))
+  return [
+    { key: 'pending', title: 'Ordres pendents', rows: pending },
+    { key: 'rest', title: pending.length ? 'Moviments' : '', rows: rest },
+  ].filter((group) => group.rows.length)
+})
+
+// Una ordre pendent o rebutjada no ha mogut diners: l'import és el total estimat i no té saldo resultant
+const hasBalanceAfter = (movement) => movement.balance_after !== null && movement.balance_after !== undefined
+const isEstimated = (movement) => {
+  const status = movementStatus(movement)
+  return status !== null && status !== 'executada'
 }
 </script>
 
@@ -140,6 +161,9 @@ function openOrder(movement) {
                 <th scope="col">
                   Concepte
                 </th>
+                <th scope="col">
+                  Estat
+                </th>
                 <th
                   scope="col"
                   class="movements__num"
@@ -159,10 +183,26 @@ function openOrder(movement) {
                 />
               </tr>
             </thead>
-            <tbody>
+            <tbody
+              v-for="group in groups"
+              :key="group.key"
+              :data-test="`movements-group-${group.key}`"
+            >
               <tr
-                v-for="(movement, index) in movements.movements"
-                :key="`${movement.created_at}-${index}`"
+                v-if="group.title"
+                class="movements__group"
+              >
+                <th
+                  colspan="6"
+                  scope="colgroup"
+                  class="eyebrow"
+                >
+                  {{ group.title }}
+                </th>
+              </tr>
+              <tr
+                v-for="(movement, index) in group.rows"
+                :key="`${group.key}-${movement.created_at}-${index}`"
                 class="movements__row"
                 :class="{ 'movements__row--openable': movement.order_id }"
                 :tabindex="movement.order_id ? 0 : undefined"
@@ -184,8 +224,21 @@ function openOrder(movement) {
                   >{{ movementTypeLabel(movement.type) }}</span>
                 </td>
                 <td
+                  class="movements__status"
+                  data-test="movement-status"
+                >
+                  <UiBadge
+                    v-if="movementStatus(movement)"
+                    :variant="orderStatusVariant(movementStatus(movement))"
+                  >
+                    {{ orderStatusLabel(movementStatus(movement)) }}
+                  </UiBadge>
+                </td>
+                <td
                   class="movements__num movements__amount tabular"
-                  :class="isIncoming(movement.amount) ? 'movements__amount--in' : 'movements__amount--out'"
+                  :class="isEstimated(movement)
+                    ? 'movements__amount--estimated'
+                    : isIncoming(movement.amount) ? 'movements__amount--in' : 'movements__amount--out'"
                   data-test="movement-amount"
                 >
                   {{ formatSignedAmount(movement.amount) }}
@@ -194,7 +247,9 @@ function openOrder(movement) {
                   class="movements__num movements__balance tabular"
                   data-test="movement-balance"
                 >
-                  <span class="movements__balance-label">Saldo </span>{{ formatCurrency(Number(movement.balance_after)) }}
+                  <template v-if="hasBalanceAfter(movement)">
+                    <span class="movements__balance-label">Saldo </span>{{ formatCurrency(Number(movement.balance_after)) }}
+                  </template>
                 </td>
                 <td
                   class="movements__chevron"
@@ -302,6 +357,15 @@ function openOrder(movement) {
 .movements__row:last-child td {
   border-bottom: 0;
 }
+/* Títol de grup ("Ordres pendents" i "Moviments") quan hi ha ordres pendents (US6.6) */
+.movements .movements__group th {
+  padding-top: var(--tub-space-5);
+  border-bottom: 1px solid var(--tub-border);
+  color: var(--tub-text-muted);
+}
+.movements tbody:first-of-type .movements__group th {
+  padding-top: var(--tub-space-3);
+}
 /* Compres i vendes amb detall: fons en passar el ratolí i "›" a la dreta. Els ingressos i les retirades, no */
 .movements__row--openable {
   cursor: pointer;
@@ -347,6 +411,10 @@ function openOrder(movement) {
 .movements__amount--out {
   color: var(--tub-danger-text);
 }
+/* Total estimat d'una ordre pendent o rebutjada: no és un moviment de diners */
+.movements__amount--estimated {
+  color: var(--tub-text-muted);
+}
 .movements__balance {
   color: var(--tub-text);
 }
@@ -375,12 +443,19 @@ function openOrder(movement) {
   .movements thead {
     display: none;
   }
+  /* El títol del grup s'alinea amb les files, que en mòbil no tenen marge lateral */
+  .movements .movements__group th {
+    display: block;
+    padding-right: 0;
+    padding-left: 0;
+  }
   .movements__row {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
       'concept amount chevron'
-      'date balance chevron';
+      'date balance chevron'
+      'status status chevron';
     gap: var(--tub-space-1) var(--tub-space-3);
     padding: var(--tub-space-3) 0;
     border-bottom: 1px solid var(--tub-border);
@@ -401,6 +476,13 @@ function openOrder(movement) {
   }
   .movements__amount {
     grid-area: amount;
+  }
+  .movements .movements__status {
+    grid-area: status;
+  }
+  /* Els ingressos i les retirades no tenen estat: sense la tercera fila */
+  .movements .movements__status:empty {
+    display: none;
   }
   .movements .movements__date {
     grid-area: date;

@@ -135,6 +135,9 @@ function goToProfile() {
         <slot />
       </div>
 
+      <!-- Avís sobre com s'executarà l'operació, com el de mercat tancat de la compra i la venda (US6.6) -->
+      <slot name="notice" />
+
       <template v-if="pinMissing">
         <UiAlert
           variant="warning"
