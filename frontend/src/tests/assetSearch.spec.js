@@ -16,6 +16,8 @@ import { SEARCH_DELAY_MS } from '../utils/assets'
 const AT = '2026-11-30T11:37:05+00:00'
 const APPLE = { id: 7, name: 'Apple Inc.', ticker: 'AAPL', type: 'accio', price: 212.4, price_at: AT, daily_change_pct: 0.85, market_open: true }
 const MSCI = { id: 9, name: 'iShares Core MSCI World', ticker: 'IWDA', type: 'etf', price: 98.75, price_at: AT, daily_change_pct: -0.41, market_open: true }
+// Les criptomonedes (US5.7) cotitzen a tota hora: market_open sempre és cert
+const BTC = { id: 21, name: 'Bitcoin', ticker: 'BTC', type: 'cripto', price: 85432.1, price_at: AT, daily_change_pct: 1.2, market_open: true }
 const TEF = { id: 11, name: 'Telefónica', ticker: 'TEF', type: 'accio', price: 4.31, price_at: AT, daily_change_pct: 0, market_open: true }
 
 // Fa passar el retard de la cerca (amb rellotge fals, perquè un CI lent no el desquadri) i espera la resposta
@@ -90,6 +92,20 @@ describe('AssetSearch', () => {
     expect(wrapper.find('[data-test="market-closed"]').exists()).toBe(false)
   })
 
+  // US5.7: la cripto surt com la resta d'actius, amb el tipus "Cripto", el preu alt sencer i l'hora del preu, i mai
+  // amb la lluna, ni quan les accions tenen el mercat tancat
+  it('mostra les criptomonedes amb el tipus "Cripto" i sense "Mercat tancat"', async () => {
+    const closed = { ...APPLE, market_open: false, price_at: '2026-11-27T21:59:59+00:00' }
+    apiGet.mockResolvedValue([closed, BTC])
+    const wrapper = mount(AssetSearch)
+    await flushPromises()
+
+    const [apple, btc] = wrapper.findAll('[data-test="asset-result"]')
+    expect(apple.find('[data-test="market-closed"]').exists()).toBe(true)
+    expect(results(wrapper)[1]).toBe('Bitcoin BTC Cripto 85.432,10 € 12:37:05 +1,20 %')
+    expect(btc.find('[data-test="market-closed"]').exists()).toBe(false)
+  })
+
   it('si falta una dada de la cotització, aquell camp mostra "No disponible"', async () => {
     apiGet.mockResolvedValue([{ ...APPLE, price: null, price_at: null, daily_change_pct: null }])
     const wrapper = mount(AssetSearch)
@@ -149,6 +165,61 @@ describe('AssetSearch', () => {
 
     expect(apiGet).toHaveBeenCalledTimes(1)
     expect(apiGet).toHaveBeenCalledWith('/assets?q=app')
+  })
+
+  describe('pestanyes per tipus (US5.2)', () => {
+    const BTC = { name: 'Bitcoin', ticker: 'BTC', type: 'cripto', close_price_eur: 80000, daily_change_pct: 1.2, price_date: '2026-11-13' }
+    const tab = (wrapper, label) => wrapper.findAll('[role="tab"]').find((t) => t.text() === label)
+
+    it('mostra Tots, Accions, ETF i Cripto sota el camp, amb Tots triada', async () => {
+      apiGet.mockResolvedValue([APPLE, MSCI])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.findAll('[role="tab"]').map((t) => t.text())).toEqual(['Tots', 'Accions', 'ETF', 'Cripto'])
+      expect(tab(wrapper, 'Tots').attributes('aria-selected')).toBe('true')
+      expect(results(wrapper)).toHaveLength(2)
+    })
+
+    it('filtra els resultats pel tipus sense tornar a demanar el catàleg', async () => {
+      apiGet.mockResolvedValue([APPLE, MSCI, TEF, BTC])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      await tab(wrapper, 'Accions').trigger('click')
+      expect(wrapper.findAll('[data-test="asset-result"]').map((r) => r.text())).toEqual([
+        expect.stringContaining('AAPL'),
+        expect.stringContaining('TEF'),
+      ])
+
+      await tab(wrapper, 'Cripto').trigger('click')
+      expect(results(wrapper)).toEqual([expect.stringContaining('BTC')])
+      expect(apiGet).toHaveBeenCalledTimes(1)
+    })
+
+    it('es combina amb la cerca: el filtre es manté en cercar', async () => {
+      apiGet.mockResolvedValue([APPLE, MSCI, TEF])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+      await tab(wrapper, 'ETF').trigger('click')
+      apiGet.mockResolvedValue([MSCI, TEF])
+
+      await typeAndWait(wrapper, 'i')
+      await typeAndWait(wrapper, 'ms')
+
+      expect(results(wrapper)).toEqual([expect.stringContaining('IWDA')])
+    })
+
+    it('si cap actiu compleix la cerca i el filtre, mostra el missatge del criteri', async () => {
+      apiGet.mockResolvedValue([APPLE, TEF])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      await tab(wrapper, 'ETF').trigger('click')
+
+      expect(wrapper.find('[data-test="asset-result"]').exists()).toBe(false)
+      expect(wrapper.get('[data-test="no-results"]').text()).toBe("No s'han trobat actius")
+    })
   })
 
   it('sense resultats mostra el missatge del criteri', async () => {
