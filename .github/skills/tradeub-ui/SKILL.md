@@ -33,7 +33,8 @@ modificar-la.
    de text venen dels tokens.
 4. Usa Inter, `.tabular`, `.eyebrow` i `.tub-on-dark` quan correspongui.
 5. Accions, links i focus usen `--tub-primary*`; pujades, èxit i gràfiques
-   usen `--tub-green*`; errors i baixades usen `--tub-danger*`.
+   usen `--tub-green*`; errors i baixades usen `--tub-danger*`. Sobre fons de
+   marca, pujades amb `--tub-green-light` i baixades amb `--tub-danger-light`.
 6. L'idioma de la UI és el català.
 7. Les vistes han de funcionar a 900 px i menys.
 8. Les pantalles amb la barra de navegació fan servir `UiPage` com a contenidor: no es
