@@ -17,6 +17,7 @@ from core.cash_movements import (
 )
 from core.iban import mask_iban
 from core.profiles import IBAN_COLUMN, get_own_profile
+from core.realized_pnl import calculate_realized_pnl
 
 from .deps import (
     get_admin_client,
@@ -26,6 +27,36 @@ from .deps import (
 )
 
 router = APIRouter()
+
+REALIZED_PNL_ERROR = "No s'ha pogut recuperar el guany o la pèrdua realitzat"
+
+
+@router.get("/realized-pnl")
+def get_realized_pnl(
+    user=Depends(require_verified_user),
+    db: Client = Depends(get_user_client),
+):
+    """Retorna la suma dels resultats arrodonits de les vendes executades."""
+    try:
+        rows = (
+            db.table("orders")
+            .select("total, avg_price_at_execution, units")
+            .eq("user_id", user["sub"])
+            .eq("side", "venda")
+            .eq("status", "executada")
+            .execute()
+        ).data
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=REALIZED_PNL_ERROR) from e
+
+    total = Decimal("0.00")
+    for row in rows:
+        if row.get("avg_price_at_execution") is None:
+            continue
+        total += calculate_realized_pnl(
+            row["total"], row["avg_price_at_execution"], row["units"]
+        )
+    return {"realized_pnl": f"{total:.2f}", "sales": len(rows)}
 
 
 @router.get("/balance")
