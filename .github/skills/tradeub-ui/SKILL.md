@@ -82,6 +82,13 @@ modificar-la.
 <!-- Pestanyes subratllades: role="tablist", fletxes, Inici i Fi. controls = id del panell que canvia -->
 <UiTabs v-model="tipus" label="Tipus d'actiu" controls="resultats"
         :options="[{ value: 'tots', label: 'Tots' }, { value: 'etf', label: 'ETF' }]" />
+
+<!-- Cinta de targetes (components/MarketFeed.vue, no és un Ui*): el contingut va al slot "item".
+     Es desplaça de manera contínua (seconds-per-card); s'atura amb el ratolí, el focus del teclat o "Atura";
+     amb moviment reduït no es mou sola i es desplaça a mà -->
+<MarketFeed :items="[{ id: 1, ... }]" label="Actualitat del mercat" :seconds-per-card="6">
+  <template #item="{ item }">...</template>
+</MarketFeed>
 ```
 
 ## Com canviar l'estil de tota l'app

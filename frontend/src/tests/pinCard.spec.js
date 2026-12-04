@@ -106,7 +106,8 @@ describe('PinCard', () => {
     })
 
     it('si ja hi havia un PIN, passa a canviar-lo sense perdre el PIN nou', async () => {
-      apiPost.mockRejectedValue(new ApiError(403, 'El PIN actual és incorrecte.'))
+      // Amb US1.6 el missatge porta els intents que queden
+      apiPost.mockRejectedValue(new ApiError(403, 'El PIN actual és incorrecte. Et queden 2 intents.'))
       const wrapper = await mountCard()
       await button(wrapper, 'Configurar el PIN').trigger('click')
 
@@ -188,6 +189,32 @@ describe('PinCard', () => {
       await fill(wrapper, { 'PIN actual': '0000', 'PIN nou': '5678', 'Repeteix el PIN nou': '5678' })
 
       expect(wrapper.text()).toContain('El PIN actual és incorrecte.')
+      expect(field(wrapper, 'PIN actual').element.value).toBe('')
+      expect(wrapper.find('form').exists()).toBe(true)
+    })
+
+    it('si el PIN actual és incorrecte, mostra els intents que queden al camp (US1.6)', async () => {
+      const detail = 'El PIN actual és incorrecte. Et queda 1 intent.'
+      apiPost.mockRejectedValue(new ApiError(403, detail))
+      const wrapper = await mountCard({ hasPin: true })
+      await button(wrapper, 'Canviar el PIN').trigger('click')
+
+      await fill(wrapper, { 'PIN actual': '0000', 'PIN nou': '5678', 'Repeteix el PIN nou': '5678' })
+
+      expect(wrapper.text()).toContain(detail)
+      expect(field(wrapper, 'PIN actual').element.value).toBe('')
+    })
+
+    it("amb el PIN bloquejat mostra l'avís a la targeta i manté el formulari (US1.6)", async () => {
+      const detail = "Has superat el nombre d'intents. Torna-ho a provar d'aquí a 15 minuts."
+      apiPost.mockRejectedValue(new ApiError(429, detail))
+      const wrapper = await mountCard({ hasPin: true })
+      await button(wrapper, 'Canviar el PIN').trigger('click')
+
+      await fill(wrapper, { 'PIN actual': '0000', 'PIN nou': '5678', 'Repeteix el PIN nou': '5678' })
+
+      expect(wrapper.text()).toContain(detail)
+      expect(wrapper.text()).not.toContain("No s'ha pogut desar el PIN")
       expect(field(wrapper, 'PIN actual').element.value).toBe('')
       expect(wrapper.find('form').exists()).toBe(true)
     })
