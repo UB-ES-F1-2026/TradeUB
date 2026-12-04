@@ -7,6 +7,7 @@ import {
   gainLossPct,
   gainLossTrend,
   marketValue,
+  portfolioSummary,
   sortByMarketValue,
 } from '../utils/portfolio'
 
@@ -50,5 +51,30 @@ describe('utils/portfolio', () => {
 
   it('una posició sense cost dona 0 %', () => {
     expect(gainLossPct({ units: 0, avg_price: '10', price: '12' })).toBe(0)
+  })
+
+  it('el resum suma els imports de cada posició i calcula el % sobre l\'import invertit', () => {
+    const world = { asset_id: 12, units: 10, avg_price: '90.000000', price: '95.10' }
+    // Valor 547,20 + 951,00; invertit 450,00 + 900,00; guany 97,20 + 51,00 = 148,20 (10,98 % de 1.350,00)
+    const summary = portfolioSummary([apple, world])
+    expect(summary).toMatchObject({ value: 1498.2, invested: 1350, amount: 148.2 })
+    expect(summary.pct).toBeCloseTo(10.9778)
+  })
+
+  it('el resum suma els imports ja arrodonits al cèntim, com la llista', () => {
+    // Cada posició val 10,006 → 10,01 € a la llista; el total és 20,02 €, no 20,01 €
+    const position = { units: 1, avg_price: '10.004', price: '10.006' }
+    const summary = portfolioSummary([position, { ...position }])
+    expect(summary.value).toBe(20.02)
+    expect(summary.invested).toBe(20)
+    // El guany de cada fila (0,002 €) es mostra com 0,00 €: el total també és 0,00 € i neutre
+    expect(summary.amount).toBe(0)
+    expect(summary.pct).toBe(0)
+    expect(gainLossTrend(summary.amount)).toBe('flat')
+    expect(plain(formatGainLoss(summary.amount))).toBe('0,00 €')
+  })
+
+  it('el resum sense posicions és 0', () => {
+    expect(portfolioSummary([])).toEqual({ value: 0, invested: 0, amount: 0, pct: 0 })
   })
 })

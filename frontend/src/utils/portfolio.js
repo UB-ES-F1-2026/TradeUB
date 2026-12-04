@@ -45,3 +45,12 @@ export function formatGainLossPct(pct, amount) {
 
 // De més valor de mercat a menys, sense tocar la llista original
 export const sortByMarketValue = (positions) => [...positions].sort((a, b) => marketValue(b) - marketValue(a))
+
+// Resum de la Cartera (US8.1). Cada total suma els imports de les posicions ja arrodonits al cèntim, perquè quadri amb
+// la llista; el % es calcula sobre aquests totals
+export function portfolioSummary(positions) {
+  const total = (amountOf) => toCents(positions.reduce((sum, position) => sum + toCents(amountOf(position)), 0))
+  const invested = total(costBasis)
+  const amount = total(gainLoss)
+  return { value: total(marketValue), invested, amount, pct: invested ? (amount / invested) * 100 : 0 }
+}
