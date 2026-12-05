@@ -2,7 +2,8 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
-import PinDialog from './PinDialog.vue'
+import MarketClosedNotice from './MarketClosedNotice.vue'
+import OrderPinDialog from './OrderPinDialog.vue'
 import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
 import { assetTypeLabel } from '../utils/assets'
@@ -55,10 +56,11 @@ const unitsFieldError = computed(() => {
 // Sense preu (no hauria de passar) no hi ha revisió
 const hasPrice = computed(() => Number.isFinite(Number.parseFloat(props.asset.price)))
 
-// Amb unitats vàlides es mostra la revisió. Amb el saldo desconegut no es bloqueja: ho comprova el backend
+// Amb unitats vàlides es mostra la revisió. Es compara amb el saldo disponible, sense el reservat per les compres
+// pendents (US6.6). Amb el saldo desconegut no es bloqueja: ho comprova el backend
 const quote = computed(() => {
   if (units.value === null || !hasPrice.value) return null
-  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.balance : null)
+  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.available : null)
 })
 
 const insufficientMessage = computed(() => {
@@ -66,20 +68,32 @@ const insufficientMessage = computed(() => {
   return insufficientBalanceError(quote.value.missing, account.currency)
 })
 
+// Canviar les unitats és una operació nova: necessita una clau d'idempotència nova
 function clearUnitsMessages() {
   unitsServerError.value = ''
   serverError.value = ''
+  idempotencyKey.value = null
 }
 
 // --- PIN -----------------------------------------------------------------------------------------------------
-// "Continua" obre el diàleg del PIN (PinDialog, issue 130) amb el resum de la compra, com a la retirada. Els errors
-// del PIN els resol el diàleg; la resta els rep showBuyError
+// "Continua" obre el diàleg del PIN (OrderPinDialog, issue 130) amb el resum de la compra, com a la retirada. Els errors
+// del PIN els resol el diàleg; la resta els rep showBuyError. Si la compra va bé, el diàleg en mostra el resultat (US6.3)
 const pinOpen = ref(false)
+
+// Clau d'idempotència de la compra (US6.6). Es genera en prémer "Continua" i es reutilitza si l'usuari torna a
+// confirmar la mateixa compra després d'un error: si la primera petició s'havia fet, el backend retorna la mateixa
+// ordre en lloc de comprar dues vegades
+const idempotencyKey = ref(null)
+
+// Amb el mercat tancat, l'ordre queda pendent i el diàleg del PIN ho avisa
+const marketClosed = computed(() => props.asset.market_open === false)
 
 function continueToPin() {
   submitted.value = true
-  clearUnitsMessages()
+  unitsServerError.value = ''
+  serverError.value = ''
   if (unitsFieldError.value || insufficientMessage.value) return
+  idempotencyKey.value ??= crypto.randomUUID()
   pinOpen.value = true
 }
 
@@ -89,11 +103,13 @@ function cancelPin() {
 }
 
 // El diàleg la crida amb el PIN escrit
-const buy = (pin) => account.buy(props.asset.id, units.value, pin)
+const buy = (pin) => account.buy(props.asset.id, units.value, pin, idempotencyKey.value)
 
-// El saldo nou i la posició ja són al store. La targeta es tanca sense missatge d'èxit
+// El saldo nou (o el reservat, si l'ordre ha quedat pendent) i la posició ja són al store. La targeta es tanca quan
+// l'usuari tanca el resultat
 function onBought() {
   pinOpen.value = false
+  idempotencyKey.value = null
   emit('close')
 }
 
@@ -199,7 +215,7 @@ function showBuyError(e) {
           v-if="quote.remaining !== null && quote.enough"
           class="buy__row"
         >
-          <dt>Saldo restant</dt>
+          <dt>Saldo disponible restant</dt>
           <dd
             class="tabular"
             data-test="buy-remaining"
@@ -235,19 +251,27 @@ function showBuyError(e) {
       </div>
     </form>
 
-    <PinDialog
+    <OrderPinDialog
       :open="pinOpen"
-      title="Confirma la compra"
+      side="compra"
+      :units="units"
+      :ticker="asset.ticker"
       :confirm="buy"
       @cancel="cancelPin"
-      @done="onBought"
+      @close="onBought"
       @error="showBuyError"
     >
       <template v-if="quote">
         {{ unitsText(units) }} de {{ asset.ticker }} per
         <span class="tabular">{{ format(quote.total) }}</span>
       </template>
-    </PinDialog>
+      <template
+        v-if="marketClosed"
+        #notice
+      >
+        <MarketClosedNotice />
+      </template>
+    </OrderPinDialog>
   </UiCard>
 </template>
 

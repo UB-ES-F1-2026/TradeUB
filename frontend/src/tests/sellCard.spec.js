@@ -30,11 +30,14 @@ const ASSET = {
 const FAILED = "No s'ha pogut processar la venda. El teu saldo no ha canviat."
 const NOT_ENOUGH = "No tens prou unitats d'aquest actiu per vendre."
 const eur = (amount) => formatCurrency(amount, 'EUR')
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
-async function mountCard({ held = 5, balance = 100 } = {}) {
+async function mountCard({ held = 5, free = held, balance = 100, asset = ASSET } = {}) {
   const account = useAccountStore()
   account.balance = balance
-  account.positions = { [ASSET.id]: held }
+  // Com GET /account/positions: les unitats de la posició i les lliures (US6.6)
+  apiGet.mockResolvedValue([{ asset_id: ASSET.id, units: String(held), available_units: free }])
+  await account.fetchPositions()
   // El diàleg del PIN no consulta GET /profile/pin si ja se sap que n'hi ha (els casos sense PIN, a pinDialog.spec.js)
   useProfileStore().pinConfigured = true
   const blank = { render: () => null }
@@ -47,7 +50,7 @@ async function mountCard({ held = 5, balance = 100 } = {}) {
   })
   router.push('/actius')
   await router.isReady()
-  const wrapper = mount(SellCard, { props: { asset: ASSET }, global: { plugins: [router] } })
+  const wrapper = mount(SellCard, { props: { asset }, global: { plugins: [router] } })
   await flushPromises()
   return { wrapper }
 }
@@ -156,16 +159,30 @@ describe('SellCard', () => {
       expect(wrapper.get('[data-test="pin-dialog"]').text()).toContain(`3 unitats de AAPL. Rebràs ${eur(29.99)}`)
     })
 
-    it('ven amb el PIN a la capçalera, actualitza el saldo i la posició i tanca la targeta', async () => {
-      apiPost.mockResolvedValue({ balance: '129.99', units: '2', amount: '30.30', commission: '0.31', net: '29.99' })
+    it('ven amb el PIN a la capçalera, actualitza el saldo i la posició i en mostra el resultat', async () => {
+      apiPost.mockResolvedValue({
+        order_id: 'o-1', status: 'executada', price: '10.10', balance: '129.99', units: '2', amount: '30.30',
+        commission: '0.31', net: '29.99',
+      })
       const { wrapper } = await mountCard({ held: 5, balance: 100 })
       await continueWith(wrapper, '3')
+      // Després de la venda es tornen a llegir les posicions
+      apiGet.mockResolvedValue([{ asset_id: 7, units: '2.00000000', available_units: 2 }])
 
       await confirmWith(wrapper, '1234')
 
-      expect(apiPost).toHaveBeenCalledWith('/orders/sell', { asset_id: 7, units: 3 }, { 'X-PIN': '1234' })
+      expect(apiPost).toHaveBeenCalledWith(
+        '/orders/sell',
+        { asset_id: 7, units: 3 },
+        { 'X-PIN': '1234', 'Idempotency-Key': expect.stringMatching(UUID) },
+      )
       expect(useAccountStore().balance).toBe(129.99)
       expect(useAccountStore().unitsHeld(7)).toBe(2)
+      expect(wrapper.text()).toContain('Venda executada')
+      expect(wrapper.get('[data-test="order-concept"]').text()).toBe('Venda de 3 AAPL')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
@@ -197,8 +214,8 @@ describe('SellCard', () => {
   describe('errors del backend', () => {
     it('si ja no hi ha prou unitats tanca el diàleg, avisa al camp i torna a llegir les posicions', async () => {
       apiPost.mockRejectedValue(new ApiError(422, NOT_ENOUGH))
-      apiGet.mockResolvedValue([{ asset_id: 7, units: 1 }])
       const { wrapper } = await mountCard({ held: 5 })
+      apiGet.mockResolvedValue([{ asset_id: 7, units: 1 }])
       await continueWith(wrapper, '3')
 
       await confirmWith(wrapper, '1234')
@@ -228,6 +245,85 @@ describe('SellCard', () => {
 
       expect(wrapper.get('[data-test="sell-error"]').text()).toBe(FAILED)
       expect(wrapper.emitted('close')).toBeUndefined()
+    })
+  })
+
+  describe('ordres pendents (US6.6)', () => {
+    const keyOf = (call) => call[2]['Idempotency-Key']
+
+    it('només es poden vendre les unitats lliures, i la pista diu quantes són en ordres pendents', async () => {
+      const { wrapper } = await mountCard({ held: 5, free: 2 })
+
+      expect(wrapper.text()).toContain('Tens 5 unitats, 3 en ordres pendents.')
+
+      await typeUnits(wrapper, '3')
+
+      expect(wrapper.text()).toContain(NOT_ENOUGH)
+      expect(wrapper.get('[data-test="sell-continue"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('les unitats lliures es poden vendre', async () => {
+      const { wrapper } = await mountCard({ held: 5, free: 2 })
+
+      await continueWith(wrapper, '2')
+
+      expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(true)
+    })
+
+    it("amb el mercat tancat, el diàleg del PIN avisa que l'ordre s'executarà a l'obertura", async () => {
+      const { wrapper } = await mountCard({ asset: { ...ASSET, market_open: false } })
+
+      await continueWith(wrapper, '3')
+
+      expect(wrapper.get('[data-test="market-closed-notice"]').text()).toBe(
+        "El mercat està tancat. L'ordre s'executarà a l'obertura al preu d'aquell moment.",
+      )
+    })
+
+    it('una venda pendent no canvia la posició, però sí les unitats lliures', async () => {
+      apiPost.mockResolvedValue({ status: 'pendent', price: '10.10', balance: '100.00', units: '2', net: '29.99' })
+      const { wrapper } = await mountCard({ held: 5, asset: { ...ASSET, market_open: false } })
+      await continueWith(wrapper, '3')
+      apiGet.mockResolvedValue([{ asset_id: 7, units: '5.00000000', available_units: 2 }])
+
+      await confirmWith(wrapper, '1234')
+
+      expect(apiGet).toHaveBeenLastCalledWith('/account/positions')
+      expect(useAccountStore().unitsHeld(7)).toBe(5)
+      expect(useAccountStore().unitsAvailable(7)).toBe(2)
+      expect(wrapper.text()).toContain('Ordre pendent')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
+      expect(wrapper.emitted('close')).toHaveLength(1)
+    })
+
+    it("després d'un error, tornar a confirmar la mateixa venda reutilitza la clau", async () => {
+      apiPost.mockRejectedValueOnce(new ApiError(500, 'Error intern'))
+      apiPost.mockResolvedValueOnce({ balance: '129.99', units: '2' })
+      const { wrapper } = await mountCard()
+      await continueWith(wrapper, '3')
+      await confirmWith(wrapper, '1234')
+
+      await wrapper.get('[data-test="sell-units-form"]').trigger('submit')
+      await flushPromises()
+      await confirmWith(wrapper, '1234')
+
+      expect(apiPost).toHaveBeenCalledTimes(2)
+      expect(keyOf(apiPost.mock.calls[1])).toBe(keyOf(apiPost.mock.calls[0]))
+    })
+
+    it('canviar les unitats genera una clau nova', async () => {
+      apiPost.mockRejectedValueOnce(new ApiError(500, 'Error intern'))
+      apiPost.mockResolvedValueOnce({ balance: '120.00', units: '3' })
+      const { wrapper } = await mountCard()
+      await continueWith(wrapper, '3')
+      await confirmWith(wrapper, '1234')
+
+      await continueWith(wrapper, '2')
+      await confirmWith(wrapper, '1234')
+
+      expect(keyOf(apiPost.mock.calls[1])).not.toBe(keyOf(apiPost.mock.calls[0]))
     })
   })
 })

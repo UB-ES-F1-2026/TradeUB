@@ -46,6 +46,10 @@ const withLivePrice = (position) => {
 const sorted = computed(() => sortByMarketValue(portfolio.positions))
 const livePositions = computed(() => sorted.value.map(withLivePrice))
 
+// Fitxa de l'actiu (US10.1)
+const assetRoute = (ticker) => ({ name: 'actiu', params: { ticker } })
+const openAsset = (ticker) => router.push(assetRoute(ticker))
+
 const rows = computed(() =>
   livePositions.value.map((position) => {
     const amount = gainLoss(position)
@@ -164,14 +168,23 @@ const rows = computed(() =>
               </tr>
             </thead>
             <tbody>
+              <!-- Tota la fila obre la fitxa (US10.1); amb el teclat, l'enllaç és el nom -->
               <tr
                 v-for="row in rows"
                 :key="row.asset_id"
                 class="positions__row"
                 data-test="position-row"
+                @click="openAsset(row.ticker)"
               >
                 <td class="positions__asset">
-                  <span class="positions__main">{{ row.name }}</span>
+                  <RouterLink
+                    :to="assetRoute(row.ticker)"
+                    class="positions__main positions__link"
+                    data-test="position-link"
+                    @click.stop
+                  >
+                    {{ row.name }}
+                  </RouterLink>
                   <span class="positions__sub">{{ row.ticker }} · {{ assetTypeLabel(row.type) }}</span>
                 </td>
                 <td
@@ -271,6 +284,19 @@ const rows = computed(() =>
 }
 .positions__row:last-child td {
   border-bottom: 0;
+}
+/* Fila clicable: el mateix fons en passar el ratolí que l'Historial */
+.positions__row {
+  cursor: pointer;
+}
+.positions__row:hover td {
+  background: var(--tub-surface-2);
+}
+.positions__link {
+  text-decoration: none;
+}
+.positions__link:hover {
+  text-decoration: underline;
 }
 .positions .positions__num {
   text-align: right;

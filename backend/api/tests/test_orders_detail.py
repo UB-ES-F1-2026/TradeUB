@@ -122,6 +122,9 @@ def test_returns_saved_order_detail(client, make_token, fake_orders):
         "created_at": "2026-11-25T10:00:00+00:00",
         "executed_at": "2026-11-25T10:00:00+00:00",
         "balance_after": 9361.8,
+        "estimated_price": None,
+        "estimated_total": None,
+        "rejection_reason": None,
     }
 
 
@@ -202,3 +205,50 @@ def test_pending_sale_detail_has_no_realized_pnl(client, make_token, fake_orders
 
     assert response.status_code == 200
     assert response.json()["realized_pnl"] is None
+
+
+def test_pending_order_has_estimates_and_no_execution(client, make_token, fake_orders):
+    """Una ordre pendent (US6.6) no té preu, imports, execució ni saldo, i porta
+    els estimats del moment de crear-la."""
+    pending = {
+        **ORDER_ROW,
+        "status": "pendent",
+        "price": None,
+        "amount": None,
+        "commission": None,
+        "total": None,
+        "executed_at": None,
+        "estimated_price": 212.4,
+        "estimated_total": 638.2,
+        "cash_movements": None,
+    }
+    fake_orders(rows=[pending])
+
+    body = get(client, make_token).json()
+
+    assert body["status"] == "pendent"
+    assert body["price"] is None
+    assert body["total"] is None
+    assert body["executed_at"] is None
+    assert body["balance_after"] is None
+    assert body["estimated_price"] == 212.4
+    assert body["estimated_total"] == 638.2
+
+
+def test_rejected_order_has_the_reason(client, make_token, fake_orders):
+    reason = "Saldo insuficient en el moment de l'execució."
+    rejected = {
+        **ORDER_ROW,
+        "status": "rebutjada",
+        "price": None,
+        "total": None,
+        "executed_at": None,
+        "cash_movements": None,
+        "rejection_reason": reason,
+    }
+    fake_orders(rows=[rejected])
+
+    body = get(client, make_token).json()
+
+    assert body["status"] == "rebutjada"
+    assert body["rejection_reason"] == reason

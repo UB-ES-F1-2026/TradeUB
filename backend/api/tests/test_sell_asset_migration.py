@@ -32,6 +32,21 @@ def load_current_function() -> str:
     raise AssertionError("No migration defines sell_asset")
 
 
+
+def load_current_execution() -> str:
+    """Latest code that executes the sell at once: apply_sell since #203 (US6.6),
+    which sell_asset and the opening execution share; before, sell_asset itself."""
+    for path in sorted(MIGRATIONS_DIR.glob("*.sql"), reverse=True):
+        sql = load_sql(path)
+        start_text = "create or replace function public.apply_sell("
+        if start_text in sql:
+            start = sql.index(start_text)
+            end = sql.find("create or replace function", start + 1)
+            return sql[start:] if end == -1 else sql[start:end]
+        if FUNCTION_START in sql:
+            return load_current_function()
+    raise AssertionError("No migration executes the sell")
+
 def test_only_whole_positive_units():
     sql = load_current_function()
 
@@ -60,23 +75,26 @@ def test_locks_account_before_position():
 def test_cannot_sell_more_units_than_held():
     sql = load_current_function()
 
-    assert "if not found or v_held < p_units then" in sql
+    # Since US6.6 the limit is the free units: those held minus pending sells
+    assert "v_free := coalesce(v_held, 0) - v_pending_units" in sql
+    assert "if v_free < p_units then" in sql
     assert "errcode = 'p0005'" in sql
 
 
 def test_commission_is_deducted_from_amount():
-    sql = load_current_function()
+    sql = load_current_execution()
 
     assert "v_commission := least(ceil(v_amount) / 100, 1.00)" in sql
     assert "v_net := v_amount - v_commission" in sql
-    assert (
-        "public.process_cash_movement( p_user_id, 'venda', v_net, "
-        "p_movement_id => v_movement_id )" in sql
+    assert re.search(
+        r"public\.process_cash_movement\( p_user_id, 'venda', v_net, "
+        r"p_movement_id => [pv]_movement_id \)",
+        sql,
     )
 
 
 def test_position_is_deleted_when_sold_out():
-    sql = load_current_function()
+    sql = load_current_execution()
 
     assert "if v_held = p_units then delete from public.positions" in sql
     assert "set units = units - p_units, updated_at = now()" in sql
@@ -103,6 +121,7 @@ def test_returns_order_id_and_price():
 def test_only_service_role_can_execute():
     sql = load_current_function()
 
-    signature = "public.sell_asset(uuid, bigint, numeric)"
+    # Since US6.6 it also takes the idempotency key
+    signature = "public.sell_asset(uuid, bigint, numeric, uuid)"
     assert f"revoke all on function {signature} from public, anon, authenticated" in sql
     assert f"grant execute on function {signature} to service_role" in sql

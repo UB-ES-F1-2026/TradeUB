@@ -55,11 +55,13 @@ class FakeWithdrawalAdmin:
     ``rpc_result`` és una excepció, es llança en executar la funció.
     """
 
-    def __init__(self, pin_hash, iban, rpc_result, balance=None, balance_error=None):
+    def __init__(self, pin_hash, iban, rpc_result, balance=None, balance_error=None, pending=None):
         self.data = {
             "profile_pins": [{"pin_hash": pin_hash}] if pin_hash else [],
             "profiles": [{**VERIFIED_PROFILE, "iban": iban}],
             "accounts": [{"balance": balance}] if balance is not None else [],
+            # Ordres pendents de l'usuari (US6.6)
+            "orders": pending or [],
         }
         self.balance_error = balance_error
         self.rpc_result = rpc_result
@@ -295,6 +297,25 @@ def test_withdrawal_insufficient_balance_never_shows_negative_missing(
 
     assert response.status_code == 422
     assert "Et falten 0,01 €" in response.json()["detail"]
+
+
+def test_withdrawal_insufficient_balance_counts_reserved_money(
+    client, auth, verified, admin
+):
+    """Amb diners reservats per una compra pendent (US6.6), el que falta es
+    calcula sobre el saldo disponible, que és el que comprova la funció."""
+    admin(
+        rpc_result=_insufficient_balance(),
+        balance=1000,
+        pending=[{"side": "compra", "asset_id": 7, "units": 2, "reserved_amount": "900.00"}],
+    )
+
+    response = client.post(ENDPOINT, headers=auth, json={"amount": "150"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == (
+        "Saldo insuficient. Et falten 50,00 € per completar l'operació"
+    )
 
 
 def test_withdrawal_insufficient_balance_read_error_returns_500(
