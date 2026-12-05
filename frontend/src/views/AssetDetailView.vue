@@ -1,10 +1,13 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AssetPosition from '../components/AssetPosition.vue'
 import MarketClosed from '../components/MarketClosed.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
 import { useLivePrices } from '../composables/useLivePrices'
 import { apiGet, ApiError } from '../services/api'
+import { usePortfolioStore } from '../stores/portfolio'
+import { useVerificationStore } from '../stores/verification'
 import {
   ASSET_LOAD_ERROR,
   ASSET_NOT_FOUND,
@@ -19,6 +22,8 @@ import {
 // La veuen tots els usuaris registrats, com el cercador
 const route = useRoute()
 const router = useRouter()
+const verification = useVerificationStore()
+const portfolio = usePortfolioStore()
 
 const asset = ref(null)
 const loading = ref(false)
@@ -52,6 +57,18 @@ watch(() => route.params.ticker, (ticker) => ticker && load(ticker), { immediate
 const { quotes } = useLivePrices(() => (asset.value ? [asset.value.id] : []))
 const live = computed(() => asset.value && { ...asset.value, ...quotes.value[asset.value.id] })
 const trend = computed(() => dailyChangeTrend(live.value?.daily_change_pct))
+
+// La posició (C3) només la veu qui pot operar i si en té unitats. Surt de GET /account/positions, com a la Cartera, i
+// es valora amb el preu en directe. Si les posicions no es poden llegir, la fitxa es mostra igual, sense la secció
+onMounted(async () => {
+  await verification.load()
+  if (verification.canOperate) portfolio.fetchPositions()
+})
+const position = computed(() => {
+  if (!verification.canOperate || !live.value) return null
+  const held = portfolio.positions.find((p) => p.asset_id === live.value.id)
+  return Number(held?.units) > 0 ? { ...held, price: live.value.price } : null
+})
 
 // "Torna" va a la pantalla d'on s'ha vingut. Si la fitxa s'ha obert directament (sense pantalla anterior a l'app),
 // porta a Actius
@@ -187,7 +204,10 @@ function back() {
           </div>
         </section>
 
-        <div class="asset__columns">
+        <div
+          class="asset__columns"
+          :class="{ 'asset__columns--split': position }"
+        >
           <!-- Espai per al gràfic del preu (US10.2) -->
           <div
             class="asset__chart"
@@ -195,6 +215,10 @@ function back() {
           >
             Espai per al gràfic del preu (US10.2)
           </div>
+          <AssetPosition
+            v-if="position"
+            :position="position"
+          />
         </div>
       </template>
     </template>
@@ -282,6 +306,9 @@ function back() {
   gap: var(--tub-space-5);
   align-items: start;
 }
+.asset__columns--split {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+}
 .asset__chart {
   display: grid;
   place-items: center;
@@ -334,6 +361,9 @@ function back() {
   }
   .hero__price {
     font-size: var(--tub-text-xl);
+  }
+  .asset__columns--split {
+    grid-template-columns: minmax(0, 1fr);
   }
   .asset__chart {
     min-height: 12rem;

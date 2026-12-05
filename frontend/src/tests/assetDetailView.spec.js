@@ -36,8 +36,16 @@ const BITCOIN = { ...APPLE, id: 30, name: 'Bitcoin', ticker: 'BTC', isin: null, 
 // Intl separa la xifra i el símbol (€) amb un espai no separable: es normalitza per comparar
 const plain = (text) => text.replace(/\s+/g, ' ').trim()
 
-function mockAsset(asset) {
+// /users/me dona l'estat de verificació (per defecte, sense verificar); /account/positions, les posicions
+const VERIFIED = { verificacio: { estat: 'verificat', termes_acceptats: true } }
+const PENDING = { verificacio: { estat: 'pendent', termes_acceptats: false } }
+// 3 AAPL comprades a 200 €: a 212,86 € valen 638,58 € i guanyen 38,58 € (+6,43 %)
+const APPLE_POSITION = { asset_id: 7, units: '3.00000000', avg_price: '200.000000', price: '210.00' }
+
+function mockAsset(asset, { user = PENDING, positions = [] } = {}) {
   apiGet.mockImplementation(async (path) => {
+    if (path === '/users/me') return user
+    if (path === '/account/positions') return positions
     if (asset instanceof Error) throw asset
     if (path === `/assets/${asset.ticker}`) return asset
     throw new ApiError(404, "No s'ha trobat l'actiu.")
@@ -116,6 +124,46 @@ describe('AssetDetailView', () => {
       expect(plain(wrapper.get('[data-test="asset-price"]').text())).toBe('213,10 €')
       expect(wrapper.get('[data-test="asset-time"]').text()).toBe('12:37:06')
       expect(plain(wrapper.get('[data-test="asset-change"]').text())).toBe('−0,50 %')
+    })
+  })
+
+  describe('"La teva posició" (C3)', () => {
+    it("l'usuari verificat amb unitats veu les unitats, el preu mitjà, el valor i el guany amb el preu en directe", async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+
+      const position = wrapper.get('[data-test="asset-position"]')
+      expect(position.get('[data-test="position-units"]').text()).toContain('3')
+      expect(plain(position.get('[data-test="position-avg-price"]').text())).toContain('200,00 €')
+      expect(plain(position.get('[data-test="position-value"]').text())).toContain('638,58 €')
+      expect(plain(position.get('[data-test="position-result"]').text())).toContain('+38,58 € · +6,43 %')
+    })
+
+    it('el preu nou recalcula el valor i el guany', async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+
+      live.quotes.value = { 7: { price: '190.00', price_at: '2026-11-30T11:37:06+00:00' } }
+      await flushPromises()
+
+      expect(plain(wrapper.get('[data-test="position-value"]').text())).toContain('570,00 €')
+      expect(plain(wrapper.get('[data-test="position-result"]').text())).toContain('−30,00 € · −5,00 %')
+    })
+
+    it("sense unitats de l'actiu no surt la secció", async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [{ ...APPLE_POSITION, asset_id: 9 }] })
+      const { wrapper } = await mountDetail()
+
+      expect(apiGet).toHaveBeenCalledWith('/account/positions')
+      expect(wrapper.find('[data-test="asset-position"]').exists()).toBe(false)
+    })
+
+    it('un usuari no verificat no veu la posició ni es demanen les posicions', async () => {
+      mockAsset(APPLE, { positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+
+      expect(apiGet).not.toHaveBeenCalledWith('/account/positions')
+      expect(wrapper.find('[data-test="asset-position"]').exists()).toBe(false)
     })
   })
 
