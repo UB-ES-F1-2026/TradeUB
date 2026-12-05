@@ -161,6 +161,15 @@ export const useAccountStore = defineStore('account', () => {
         return data;
     };
 
+    // Cancel·la una ordre pendent (US6.7), sense PIN. La reserva del saldo o de les unitats s'allibera al backend, així
+    // que es tornen a llegir el saldo i les posicions; si alguna d'aquestes lectures falla, la cancel·lació ja s'ha fet
+    // i no es llança cap error. Si la cancel·lació falla, llança l'ApiError i no es toca res
+    const cancelOrder = async (orderId) => {
+        const data = await apiPost(`/orders/${encodeURIComponent(orderId)}/cancel`, {});
+        await Promise.all([fetchBalance(), fetchPositions().catch(() => {})]);
+        return data;
+    };
+
     // En tancar sessió o canviar d'usuari no es pot quedar el saldo de l'anterior
     watch(() => authStore.user?.id, (id, previousId) => {
         if (id !== previousId) reset();
@@ -169,6 +178,6 @@ export const useAccountStore = defineStore('account', () => {
     return {
         balance, reserved, available, currency, updatedAt, loading, error, ibanMasked, positions, hasBalance,
         fetchBalance, deposit, loadIban, linkIban, withdraw, buy, fetchPositions, unitsHeld, unitsAvailable, sell,
-        reset,
+        cancelOrder, reset,
     };
 });

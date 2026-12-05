@@ -1,3 +1,4 @@
+import { ApiError } from '../services/api'
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
 
@@ -12,11 +13,24 @@ export const MARKET_CLOSED_NOTICE = "El mercat està tancat. L'ordre s'executar�
 const SIDE_LABELS = { compra: 'Compra', venda: 'Venda' }
 
 // Estats d'una ordre (US6.6): amb el mercat tancat queda pendent i, a l'obertura, s'executa o es rebutja per falta de
-// saldo. US6.7 hi afegeix "cancel·lada"
-export const ORDER_STATUS = { executed: 'executada', pending: 'pendent', rejected: 'rebutjada' }
-const STATUS_LABELS = { executada: 'Executada', pendent: 'Pendent', rebutjada: 'Rebutjada' }
+// saldo. Mentre és pendent, l'usuari la pot cancel·lar (US6.7). El valor de la base de dades no porta punt volat
+export const ORDER_STATUS = { executed: 'executada', pending: 'pendent', rejected: 'rebutjada', cancelled: 'cancellada' }
+const STATUS_LABELS = { executada: 'Executada', pendent: 'Pendent', rebutjada: 'Rebutjada', cancellada: 'Cancel·lada' }
 // Variant de UiBadge de cada estat
-const STATUS_VARIANTS = { executada: 'success', pendent: 'warning', rebutjada: 'danger' }
+const STATUS_VARIANTS = { executada: 'success', pendent: 'warning', rebutjada: 'danger', cancellada: 'neutral' }
+
+// Cancel·lació d'una ordre pendent (US6.7). Els errors del backend (404, 409 "Aquesta ordre ja no es pot cancel·lar.",
+// 403 i 500) ja porten un missatge per a l'usuari; aquest és per quan no s'hi arriba (per exemple, sense xarxa)
+export const CANCEL_ORDER_LABEL = "Cancel·la l'ordre"
+export const CANCEL_ORDER_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."
+
+export const isCancellable = (status) => status === ORDER_STATUS.pending
+
+export const cancelOrderErrorMessage = (error) =>
+  error instanceof ApiError && error.status !== 401 ? error.message : CANCEL_ORDER_ERROR
+
+// 409: l'ordre ja no és pendent (s'ha executat a l'obertura o ja s'havia cancel·lat). Cal tornar a llegir-la
+export const isOrderOutdated = (error) => error instanceof ApiError && error.status === 409
 
 export const orderSideLabel = (side) => SIDE_LABELS[side] ?? side
 export const orderStatusLabel = (status) => STATUS_LABELS[status] ?? status
