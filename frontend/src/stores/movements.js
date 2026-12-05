@@ -85,6 +85,14 @@ export const useMovementsStore = defineStore('movements', () => {
         return fetchMovements();
     };
 
+    // Canvia l'estat de la fila d'una ordre sense tornar a carregar la pàgina (US6.7): en cancel·lar-la, la fila passa a
+    // "Cancel·lada" i surt del grup de pendents, però es queda on és i es conserven els filtres i la pàgina
+    const setOrderStatus = (orderId, status) => {
+        movements.value = movements.value.map((movement) =>
+            movement.order_id === orderId ? { ...movement, status } : movement
+        );
+    };
+
     const reset = () => {
         lastRequest += 1;
         movements.value = [];
@@ -102,6 +110,6 @@ export const useMovementsStore = defineStore('movements', () => {
 
     return {
         movements, hasMore, page, filters, loading, error, dateRangeError,
-        fetchMovements, applyFilters, nextPage, prevPage, reset,
+        fetchMovements, applyFilters, nextPage, prevPage, setOrderStatus, reset,
     };
 });
