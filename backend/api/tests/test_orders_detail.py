@@ -29,6 +29,7 @@ ORDER_ROW = {
     "amount": 637.2,
     "commission": 1,
     "total": 638.2,
+    "avg_price_at_execution": None,
     "created_at": "2026-11-25T10:00:00+00:00",
     "executed_at": "2026-11-25T10:00:00+00:00",
     "assets": {"id": 7, "name": "Apple", "ticker": "AAPL"},
@@ -117,6 +118,7 @@ def test_returns_saved_order_detail(client, make_token, fake_orders):
         "amount": 637.2,
         "commission": 1,
         "total": 638.2,
+        "realized_pnl": None,
         "created_at": "2026-11-25T10:00:00+00:00",
         "executed_at": "2026-11-25T10:00:00+00:00",
         "balance_after": 9361.8,
@@ -169,3 +171,34 @@ def test_postgrest_error_returns_500(client, make_token, fake_orders):
 
     assert response.status_code == 500
     assert response.json()["detail"] == ORDER_ERROR
+
+
+def test_sale_detail_returns_realized_pnl(client, make_token, fake_orders):
+    sale = {
+        **ORDER_ROW,
+        "side": "venda",
+        "total": "121.00",
+        "units": "1",
+        "avg_price_at_execution": "100.004",
+    }
+    fake_orders(rows=[sale])
+
+    response = get(client, make_token)
+
+    assert response.status_code == 200
+    assert response.json()["realized_pnl"] == "21.00"
+
+
+def test_pending_sale_detail_has_no_realized_pnl(client, make_token, fake_orders):
+    pending_sale = {
+        **ORDER_ROW,
+        "side": "venda",
+        "status": "pendent",
+        "avg_price_at_execution": "100.004",
+    }
+    fake_orders(rows=[pending_sale])
+
+    response = get(client, make_token)
+
+    assert response.status_code == 200
+    assert response.json()["realized_pnl"] is None
