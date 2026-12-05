@@ -1,32 +1,54 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { apiGet, ApiError } from '../services/api'
+import { useAccountStore } from '../stores/account'
 import { UiAlert, UiBadge, UiButton, UiDialog } from './ui'
-import { ORDER_LOAD_ERROR, orderDetail } from '../utils/orders'
+import {
+  CANCEL_ORDER_LABEL,
+  ORDER_LOAD_ERROR,
+  ORDER_STATUS,
+  cancelOrderErrorMessage,
+  isCancellable,
+  isOrderOutdated,
+  orderDetail,
+} from '../utils/orders'
 
-// Detall d'una compra o venda de l'historial (US6.5), també de les pendents i les rebutjades (US6.6). S'obre amb l'id de l'ordre de la fila i el tanca el pare
-// (orderId a null). Obrir-lo i tancar-lo no canvia de ruta ni toca la llista de l'historial (C5)
+// Detall d'una compra o venda de l'historial (US6.5), també de les pendents i les rebutjades (US6.6). Una pendent es
+// pot cancel·lar des del peu (US6.7). S'obre amb l'id de l'ordre de la fila i el tanca el pare (orderId a null).
+// Obrir-lo i tancar-lo no canvia de ruta ni toca la llista de l'historial (C5)
 const props = defineProps({
   orderId: { type: String, default: null },
 })
-const emit = defineEmits(['close'])
+// cancelled: l'ordre s'ha cancel·lat (US6.7), amb el seu id; outdated: ja no era pendent i la llista s'ha de tornar a
+// llegir
+const emit = defineEmits(['close', 'cancelled', 'outdated'])
 
+const account = useAccountStore()
+
+// L'ordre tal com arriba del backend i el detall ja preparat per mostrar
+const order = ref(null)
 const detail = ref(null)
 const loading = ref(false)
 const error = ref('')
+// Cancel·lació (US6.7): el botó només surt en una ordre pendent
+const cancelling = ref(false)
+const cancelError = ref('')
+const canCancel = computed(() => Boolean(order.value) && isCancellable(order.value.status))
 
 // Si es tanca i s'obre una altra fila abans que arribi la resposta, la resposta vella no s'aplica
 let lastRequest = 0
 
 async function load(id) {
   const request = ++lastRequest
+  order.value = null
   detail.value = null
   error.value = ''
   loading.value = true
   try {
-    const order = await apiGet(`/orders/${encodeURIComponent(id)}`)
+    const data = await apiGet(`/orders/${encodeURIComponent(id)}`)
     if (request !== lastRequest) return
-    detail.value = orderDetail(order)
+    order.value = data
+    detail.value = orderDetail(data)
   } catch (e) {
     if (request !== lastRequest) return
     // 404 ("Operació no trobada") i 403 porten un missatge pensat per a l'usuari
@@ -37,9 +59,34 @@ async function load(id) {
 }
 
 watch(() => props.orderId, (id) => {
+  cancelError.value = ''
   if (id) load(id)
   else lastRequest += 1
 }, { immediate: true })
+
+// Cancel·lació d'una ordre pendent (US6.7): sense PIN ni cap pas de confirmació. Si va bé, el detall passa a
+// "Cancel·lada" i el botó desapareix. Si l'ordre ja no era pendent (409), es torna a llegir i es manté l'error
+async function cancel() {
+  const id = props.orderId
+  cancelError.value = ''
+  cancelling.value = true
+  try {
+    await account.cancelOrder(id)
+    if (props.orderId !== id) return
+    order.value = { ...order.value, status: ORDER_STATUS.cancelled }
+    detail.value = orderDetail(order.value)
+    emit('cancelled', id)
+  } catch (e) {
+    if (props.orderId !== id) return
+    if (isOrderOutdated(e)) {
+      emit('outdated')
+      await load(id)
+    }
+    cancelError.value = cancelOrderErrorMessage(e)
+  } finally {
+    cancelling.value = false
+  }
+}
 </script>
 
 <template>
@@ -68,6 +115,14 @@ watch(() => props.orderId, (id) => {
       v-else-if="detail"
       class="order"
     >
+      <UiAlert
+        v-if="cancelError"
+        variant="error"
+        data-test="order-cancel-error"
+      >
+        {{ cancelError }}
+      </UiAlert>
+
       <!-- Rebut: l'import amb signe, el concepte i l'estat -->
       <div class="order__head">
         <p
@@ -125,6 +180,15 @@ watch(() => props.orderId, (id) => {
     </div>
 
     <template #footer>
+      <UiButton
+        v-if="canCancel"
+        variant="secondary"
+        :loading="cancelling"
+        data-test="order-cancel"
+        @click="cancel"
+      >
+        {{ CANCEL_ORDER_LABEL }}
+      </UiButton>
       <UiButton
         variant="secondary"
         data-test="order-close"
