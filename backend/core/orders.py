@@ -1,12 +1,14 @@
-"""Ordres de compra i venda d'actius simulats (US6.1, US6.2, US6.5).
+"""Ordres de compra i venda d'actius simulats (US6.1, US6.2, US6.5, US6.6).
 
 La compra i la venda es fan amb les funcions de Postgres ``buy_asset`` i
 ``sell_asset``. Les van crear supabase/migrations/20261121130000_buy_asset.sql
 i supabase/migrations/20261123120000_sell_asset.sql, i la versió vigent és a
-supabase/migrations/20261125120000_orders_create.sql. Calculen l'import i la
-comissió amb el preu del catàleg, registren el moviment d'efectiu,
-actualitzen la posició i desen l'ordre executada a ``orders`` en una sola
-transacció. Si fallen, no es desa cap canvi.
+supabase/migrations/20261201140000_pending_orders.sql. Amb el mercat obert,
+calculen l'import i la comissió amb el preu del motor, registren el moviment
+d'efectiu, actualitzen la posició i desen l'ordre executada a ``orders`` en
+una sola transacció. Amb el mercat tancat, desen una ordre pendent que
+reserva el total estimat (compra) o les unitats (venda). Si fallen, no es desa
+cap canvi.
 """
 
 from decimal import Decimal
@@ -19,6 +21,10 @@ INVALID_UNITS_CODE = "22023"
 INSUFFICIENT_BALANCE_CODE = "P0003"
 ASSET_NOT_FOUND_CODE = "P0004"
 INSUFFICIENT_UNITS_CODE = "P0005"
+# La clau d'idempotència ja és d'una altra operació (US6.6)
+IDEMPOTENCY_KEY_REUSED_CODE = "P0006"
+
+PENDING = "pendent"
 
 BUY_RESULT_FIELDS = (
     "price", "balance", "units", "avg_price", "cost", "commission", "total"
@@ -28,30 +34,78 @@ SELL_RESULT_FIELDS = (
 )
 
 
+def _decimal_or_none(value) -> Decimal | None:
+    return None if value is None else Decimal(str(value))
+
+
 def _run_order(
     admin_client: Client,
     function: str,
     user_id: str,
     asset_id: int,
     units: int,
+    idempotency_key: str,
     fields: tuple[str, ...],
-) -> dict[str, str | Decimal]:
+) -> dict[str, str | bool | Decimal | None]:
     response = admin_client.rpc(
         function,
         # Les unitats viatgen com a text perquè Postgres les llegeixi com a
         # numeric exacte.
-        {"p_user_id": user_id, "p_asset_id": asset_id, "p_units": str(units)},
+        {
+            "p_user_id": user_id,
+            "p_asset_id": asset_id,
+            "p_units": str(units),
+            "p_idempotency_key": idempotency_key,
+        },
     ).execute()
-    # L'id de l'ordre (US6.5) és un UUID: és l'únic camp que no és un import.
+    data = response.data
+    # L'id de l'ordre (US6.5) és un UUID. status i replayed (US6.6) diuen si
+    # l'ordre s'ha executat o ha quedat pendent, i si és una repetició. En una
+    # compra pendent sense posició, avg_price arriba a null.
     return {
-        "order_id": str(response.data["order_id"]),
-        **{field: Decimal(str(response.data[field])) for field in fields},
+        "order_id": str(data["order_id"]),
+        "status": data["status"],
+        "replayed": bool(data["replayed"]),
+        **{field: _decimal_or_none(data.get(field)) for field in fields},
     }
 
 
+def pending_reservations(client: Client, user_id: str) -> tuple[Decimal, dict[int, Decimal]]:
+    """Reserves de les ordres pendents de l'usuari (US6.6).
+
+    Una sola consulta. La suma es fa aquí perquè PostgREST no té les
+    agregacions activades; un usuari té poques ordres pendents.
+
+    Returns:
+        El total reservat per les compres pendents i, per a cada actiu, les
+        unitats compromeses per les vendes pendents.
+
+    Raises:
+        PostgrestAPIError: si PostgREST rebutja la consulta.
+    """
+    response = (
+        client.table("orders")
+        .select("side, asset_id, units, reserved_amount")
+        .eq("user_id", user_id)
+        .eq("status", PENDING)
+        .execute()
+    )
+    reserved = Decimal(0)
+    units_by_asset: dict[int, Decimal] = {}
+    for row in response.data:
+        if row["side"] == "compra":
+            reserved += Decimal(str(row["reserved_amount"]))
+        else:
+            asset_id = row["asset_id"]
+            units_by_asset[asset_id] = units_by_asset.get(asset_id, Decimal(0)) + Decimal(
+                str(row["units"])
+            )
+    return reserved, units_by_asset
+
+
 def buy_asset(
-    admin_client: Client, user_id: str, asset_id: int, units: int
-) -> dict[str, str | Decimal]:
+    admin_client: Client, user_id: str, asset_id: int, units: int, idempotency_key: str
+) -> dict[str, str | bool | Decimal | None]:
     """Compra unitats d'un actiu per a l'usuari i en retorna el resultat.
 
     Args:
@@ -60,24 +114,27 @@ def buy_asset(
         user_id: claim ``sub`` del token validat, mai un valor de la petició.
         asset_id: identificador de l'actiu a ``assets``.
         units: unitats enteres a comprar.
+        idempotency_key: UUID de la capçalera Idempotency-Key.
 
     Returns:
-        Diccionari amb l'``order_id`` de l'ordre desada i el ``price``,
-        ``balance``, ``units``, ``avg_price``, ``cost``, ``commission`` i
-        ``total`` com a ``Decimal``.
+        Diccionari amb l'``order_id`` de l'ordre desada, l'``status``
+        ('executada' o 'pendent'), ``replayed`` (si és una repetició) i el
+        ``price``, ``balance``, ``units``, ``avg_price``, ``cost``,
+        ``commission`` i ``total`` com a ``Decimal``. En una pendent, els
+        imports són els estimats i ``avg_price`` pot ser None.
 
     Raises:
         PostgrestAPIError: si la funció rebutja la compra o falla la base de
             dades. En aquest cas no es desa cap canvi.
     """
     return _run_order(
-        admin_client, "buy_asset", user_id, asset_id, units, BUY_RESULT_FIELDS
+        admin_client, "buy_asset", user_id, asset_id, units, idempotency_key, BUY_RESULT_FIELDS
     )
 
 
 def sell_asset(
-    admin_client: Client, user_id: str, asset_id: int, units: int
-) -> dict[str, str | Decimal]:
+    admin_client: Client, user_id: str, asset_id: int, units: int, idempotency_key: str
+) -> dict[str, str | bool | Decimal | None]:
     """Ven unitats d'una posició de l'usuari i en retorna el resultat.
 
     Args:
@@ -86,11 +143,14 @@ def sell_asset(
         user_id: claim ``sub`` del token validat, mai un valor de la petició.
         asset_id: identificador de l'actiu a ``assets``.
         units: unitats enteres a vendre.
+        idempotency_key: UUID de la capçalera Idempotency-Key.
 
     Returns:
-        Diccionari amb l'``order_id`` de l'ordre desada i el ``price``,
-        ``balance``, ``units`` (les que queden, 0 si s'ha venut tot),
-        ``avg_price``, ``amount``, ``commission`` i ``net`` com a ``Decimal``.
+        Diccionari amb l'``order_id`` de l'ordre desada, l'``status``,
+        ``replayed`` i el ``price``, ``balance``, ``units`` (les lliures que
+        queden, 0 si s'ha venut tot), ``avg_price``, ``amount``,
+        ``commission`` i ``net`` com a ``Decimal``. En una pendent, els
+        imports són els estimats.
 
     Raises:
         PostgrestAPIError: si la funció rebutja la venda (per exemple amb
@@ -98,5 +158,5 @@ def sell_asset(
             cas no es desa cap canvi.
     """
     return _run_order(
-        admin_client, "sell_asset", user_id, asset_id, units, SELL_RESULT_FIELDS
+        admin_client, "sell_asset", user_id, asset_id, units, idempotency_key, SELL_RESULT_FIELDS
     )

@@ -22,6 +22,16 @@ export const MOVEMENT_TYPE_OPTIONS = [
 
 export const movementTypeLabel = (type) => MOVEMENT_TYPE_LABELS[type] ?? type
 
+// Estat d'una compra o venda de l'historial (US6.6): 'executada', 'pendent' o 'rebutjada'. Els ingressos i les
+// retirades no en tenen (la columna "Estat" queda buida), encara que el backend els marqui com a executats
+export function movementStatus(movement) {
+  if (movement.type !== 'compra' && movement.type !== 'venda') return null
+  return movement.status ?? 'executada'
+}
+
+// Les ordres pendents van a dalt de l'historial, en un grup a part (US6.6)
+export const isPendingMovement = (movement) => movementStatus(movement) === 'pendent'
+
 // L'import arriba amb signe (negatiu a les retirades i a les compres). PostgREST pot retornar els numeric com a text
 export const isIncoming = (amount) => Number(amount) >= 0
 

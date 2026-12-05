@@ -1,11 +1,12 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from supabase import Client, PostgrestAPIError
 
 from core.orders import (
     ASSET_NOT_FOUND_CODE,
+    IDEMPOTENCY_KEY_REUSED_CODE,
     INSUFFICIENT_BALANCE_CODE,
     INSUFFICIENT_UNITS_CODE,
     INVALID_UNITS_CODE,
@@ -30,6 +31,35 @@ INSUFFICIENT_UNITS_ERROR = "No tens prou unitats d'aquest actiu per vendre."
 SELL_ERROR = "No s'ha pogut processar la venda. El teu saldo no ha canviat."
 ORDER_NOT_FOUND_ERROR = "Operació no trobada"
 ORDER_ERROR = "No s'ha pogut recuperar l'operació"
+IDEMPOTENCY_KEY_ERROR = "Falta la clau d'idempotència de l'operació."
+IDEMPOTENCY_KEY_REUSED_ERROR = "Aquesta clau ja s'ha fet servir per a una altra operació."
+
+# Capçalera amb un UUID per operació (US6.6). El frontend el genera en confirmar
+# i el repeteix si torna a enviar la mateixa operació: així no es compra ni es
+# ven dues vegades.
+IDEMPOTENCY_HEADER = "Idempotency-Key"
+
+
+def require_idempotency_key(
+    key: str | None = Header(default=None, alias=IDEMPOTENCY_HEADER),
+    _user: dict = Depends(require_verified_user),
+) -> str:
+    """Exigeix un UUID a la capçalera ``Idempotency-Key``.
+
+    Es llegeix com a text i es valida aquí, i no amb el tipus ``UUID`` de
+    FastAPI, per retornar un 400 amb un missatge en català. Depèn de
+    ``require_verified_user`` perquè l'ordre dels errors sigui 401 (sense
+    sessió), 403 (no verificat), 400 (sense clau) i, després, el PIN: una
+    petició sense clau no gasta cap intent del PIN. FastAPI reutilitza el
+    resultat de la dependència, així que el perfil només es llegeix una vegada.
+
+    Raises:
+        HTTPException: 400 si falta la capçalera o no és un UUID.
+    """
+    try:
+        return str(UUID(key))
+    except (TypeError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=IDEMPOTENCY_KEY_ERROR) from e
 
 
 class BuyOrder(BaseModel):
@@ -46,6 +76,8 @@ class BuyOrder(BaseModel):
 @router.post("/buy", status_code=status.HTTP_201_CREATED)
 def create_buy_order(
     data: BuyOrder,
+    # Abans que el PIN: una petició sense clau no gasta cap intent
+    idempotency_key: str = Depends(require_idempotency_key),
     user=Depends(require_pin),
     admin: Client = Depends(get_admin_client),
 ):
@@ -53,21 +85,26 @@ def create_buy_order(
 
     Demana el PIN, que ja inclou la comprovació d'usuari verificat. El cost,
     la comissió (el mínim entre l'1% del cost i 1 €), el moviment de compra i
-    la posició es calculen i es desen alhora amb ``buy_asset``.
+    la posició es calculen i es desen alhora amb ``buy_asset``. Amb el mercat
+    tancat, l'ordre queda pendent i reserva el total estimat del saldo
+    disponible (US6.6). Una petició amb una clau ja feta servir torna la
+    mateixa ordre, també amb 201 i ``replayed`` cert.
 
     Returns:
-        L'``order_id`` de l'ordre desada i el ``price`` aplicat; ``balance``,
-        ``units`` i ``avg_price`` després de la compra, i el ``cost``, la
-        ``commission`` i el ``total`` cobrat.
+        L'``order_id`` de l'ordre, l'``status`` ('executada' o 'pendent'),
+        ``replayed`` i el ``price`` aplicat; ``balance``, ``units`` i
+        ``avg_price`` després de la compra, i el ``cost``, la ``commission`` i
+        el ``total`` cobrat. En una pendent, els imports són els estimats.
 
     Raises:
-        HTTPException: 403 si falta el PIN o l'usuari no està verificat, 404
-            si l'actiu no existeix, 422 si les unitats no són vàlides o no hi
-            ha saldo suficient, i 500 si la base de dades no l'ha pogut
-            processar (no es desa cap canvi).
+        HTTPException: 400 si falta la clau d'idempotència, 403 si falta el
+            PIN o l'usuari no està verificat, 404 si l'actiu no existeix, 409
+            si la clau és d'una altra operació, 422 si les unitats no són
+            vàlides o no hi ha saldo disponible, i 500 si la base de dades no
+            l'ha pogut processar (no es desa cap canvi).
     """
     try:
-        return buy_asset(admin, user["sub"], data.asset_id, data.units)
+        return buy_asset(admin, user["sub"], data.asset_id, data.units, idempotency_key)
     except PostgrestAPIError as e:
         if e.code == INSUFFICIENT_BALANCE_CODE:
             raise HTTPException(
@@ -77,6 +114,8 @@ def create_buy_order(
             raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND_ERROR) from e
         if e.code == INVALID_UNITS_CODE:
             raise HTTPException(status_code=422, detail=INVALID_UNITS_ERROR) from e
+        if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
+            raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
         raise HTTPException(status_code=500, detail=BUY_ERROR) from e
 
 
@@ -94,6 +133,8 @@ class SellOrder(BaseModel):
 @router.post("/sell", status_code=status.HTTP_201_CREATED)
 def create_sell_order(
     data: SellOrder,
+    # Abans que el PIN: una petició sense clau no gasta cap intent
+    idempotency_key: str = Depends(require_idempotency_key),
     user=Depends(require_pin),
     admin: Client = Depends(get_admin_client),
 ):
@@ -102,21 +143,26 @@ def create_sell_order(
     Demana el PIN, que ja inclou la comprovació d'usuari verificat. L'import,
     la comissió (el mínim entre l'1% de l'import i 1 €), el moviment de venda
     i la posició es calculen i es desen alhora amb ``sell_asset``. Si es venen
-    totes les unitats, la posició s'esborra.
+    totes les unitats, la posició s'esborra. Només es poden vendre les unitats
+    lliures: amb el mercat tancat, l'ordre queda pendent i les reserva (US6.6).
+    Una petició amb una clau ja feta servir torna la mateixa ordre.
 
     Returns:
-        L'``order_id`` de l'ordre desada i el ``price`` aplicat; ``balance``,
-        ``units`` (0 si s'ha venut tot) i ``avg_price`` després de la venda,
-        i l'``amount`` brut, la ``commission`` i l'import ``net`` ingressat.
+        L'``order_id`` de l'ordre, l'``status``, ``replayed`` i el ``price``
+        aplicat; ``balance``, ``units`` (les lliures que queden, 0 si s'ha
+        venut tot) i ``avg_price`` després de la venda, i l'``amount`` brut,
+        la ``commission`` i l'import ``net`` ingressat. En una pendent, els
+        imports són els estimats.
 
     Raises:
-        HTTPException: 403 si falta el PIN o l'usuari no està verificat, 404
-            si l'actiu no existeix, 422 si les unitats no són vàlides o
-            l'usuari no en té prou, i 500 si la base de dades no l'ha pogut
-            processar (no es desa cap canvi).
+        HTTPException: 400 si falta la clau d'idempotència, 403 si falta el
+            PIN o l'usuari no està verificat, 404 si l'actiu no existeix, 409
+            si la clau és d'una altra operació, 422 si les unitats no són
+            vàlides o l'usuari no en té prou de lliures, i 500 si la base de
+            dades no l'ha pogut processar (no es desa cap canvi).
     """
     try:
-        return sell_asset(admin, user["sub"], data.asset_id, data.units)
+        return sell_asset(admin, user["sub"], data.asset_id, data.units, idempotency_key)
     except PostgrestAPIError as e:
         if e.code == INSUFFICIENT_UNITS_CODE:
             raise HTTPException(
@@ -126,6 +172,8 @@ def create_sell_order(
             raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND_ERROR) from e
         if e.code == INVALID_UNITS_CODE:
             raise HTTPException(status_code=422, detail=INVALID_UNITS_ERROR) from e
+        if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
+            raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
         raise HTTPException(status_code=500, detail=SELL_ERROR) from e
 
 
@@ -133,7 +181,8 @@ def create_sell_order(
 # PostgREST per les FK asset_id i cash_movement_id, en una sola consulta.
 ORDER_DETAIL_COLUMNS = (
     "id, side, status, units, price, amount, commission, total, created_at, "
-    "executed_at, assets(id, name, ticker), cash_movements(balance_after)"
+    "executed_at, estimated_price, estimated_total, rejection_reason, "
+    "assets(id, name, ticker), cash_movements(balance_after)"
 )
 
 
@@ -146,14 +195,17 @@ def get_order(
     """Detall d'una compra o venda de l'usuari verificat (US6.5).
 
     Es llegeix amb el client de l'usuari perquè s'apliqui la RLS d'``orders``
-    i, a més, es filtra pel ``sub`` del token. Tot surt de la fila desada en
-    executar l'ordre: no es recalcula res amb el preu actual de l'actiu.
+    i, a més, es filtra pel ``sub`` del token. Tot surt de la fila desada: no
+    es recalcula res amb el preu actual de l'actiu. Una ordre pendent o
+    rebutjada (US6.6) té ``price``, els imports, ``executed_at`` i
+    ``balance_after`` a null, i porta els estimats del moment de crear-la.
 
     Returns:
         ``id``, ``side``, ``status``, ``asset`` (``id``, ``name``, ``ticker``),
         ``units``, ``price``, ``amount``, ``commission``, ``total``,
-        ``created_at``, ``executed_at`` i ``balance_after`` (el saldo després
-        del moviment de l'ordre).
+        ``created_at``, ``executed_at``, ``balance_after`` (el saldo després
+        del moviment de l'ordre), ``estimated_price``, ``estimated_total`` i
+        ``rejection_reason``.
 
     Raises:
         HTTPException: 422 si l'id no és un UUID, 403 si l'usuari no està
@@ -188,4 +240,7 @@ def get_order(
         "created_at": row["created_at"],
         "executed_at": row["executed_at"],
         "balance_after": movement.get("balance_after"),
+        "estimated_price": row.get("estimated_price"),
+        "estimated_total": row.get("estimated_total"),
+        "rejection_reason": row.get("rejection_reason"),
     }
