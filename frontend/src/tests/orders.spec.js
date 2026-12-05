@@ -3,6 +3,7 @@ import {
   formatOrderPrice,
   formatUnits,
   orderDetail,
+  orderResult,
   orderSideLabel,
   orderStatusLabel,
   orderStatusVariant,
@@ -157,5 +158,52 @@ describe('utils/orders', () => {
     const rows = Object.fromEntries(rowsOf(BUY).map((row) => [row.key, row]))
 
     expect(rows.created).toBeUndefined()
+  })
+})
+
+// Resultat en confirmar una compra o venda (US6.3), a partir de la resposta de POST /orders/buy o /orders/sell
+describe('orderResult', () => {
+  const rows = (result) => Object.fromEntries(result.groups[0].rows.map((row) => [row.key, plain(`${row.label}: ${row.value}`)]))
+
+  it('una compra executada mostra el total carregat amb signe i les dades del criteri', () => {
+    const result = orderResult('compra', 3, 'AAPL', {
+      status: 'executada', price: '212.870000', units: '5', cost: '638.61', commission: '1.00', total: '639.61',
+    })
+
+    expect(result.title).toBe('Compra executada')
+    expect(plain(result.headline)).toBe('−639,61 €')
+    expect(result.concept).toBe('Compra de 3 AAPL')
+    expect([result.status, result.statusVariant]).toEqual(['Executada', 'success'])
+    expect(rows(result)).toEqual({
+      units: 'Unitats: 3 AAPL',
+      price: "Preu d'execució: 212,87 €",
+      commission: 'Comissió: 1,00 €',
+      total: 'Total carregat: 639,61 €',
+    })
+  })
+
+  it("una venda executada mostra l'import net abonat i la comissió en negatiu", () => {
+    const result = orderResult('venda', 2, 'BTC', {
+      status: 'executada', price: '90250.450000', amount: '180500.90', commission: '1.00', net: '180499.90',
+    })
+
+    expect(result.title).toBe('Venda executada')
+    expect(plain(result.headline)).toBe('+180.499,90 €')
+    expect(rows(result).commission).toBe('Comissió: −1,00 €')
+    expect(rows(result).total).toBe('Import net abonat: 180.499,90 €')
+  })
+
+  it("una ordre pendent mostra l'import aproximat, el preu i el total estimats", () => {
+    const result = orderResult('compra', 3, 'AAPL', {
+      status: 'pendent', price: '212.860000', commission: '1.00', total: '639.58',
+    })
+
+    expect(result.title).toBe('Ordre pendent')
+    expect(result.executed).toBe(false)
+    expect(plain(result.headline)).toBe('≈ 639,58 €')
+    expect(result.trend).toBe('neutral')
+    expect([result.status, result.statusVariant]).toEqual(['Pendent', 'warning'])
+    expect(rows(result).price).toBe('Preu estimat: 212,86 €')
+    expect(rows(result).total).toBe('Total estimat: 639,58 €')
   })
 })
