@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, config, RouterLinkStub } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
@@ -11,6 +11,9 @@ vi.mock('../services/api', async (importOriginal) => ({
 import { apiGet, ApiError } from '../services/api'
 import AssetSearch from '../components/AssetSearch.vue'
 import { SEARCH_DELAY_MS } from '../utils/assets'
+
+// Cada fila enllaça a la fitxa (US10.1): aquí no cal un router, només saber on porta l'enllaç
+config.global.stubs = { RouterLink: RouterLinkStub }
 
 // Cotització de GET /assets (#192). 11:37:05 UTC són les 12:37:05 a Madrid
 const AT = '2026-11-30T11:37:05+00:00'
@@ -259,65 +262,20 @@ describe('AssetSearch', () => {
     expect(results(wrapper)).toEqual(['Apple Inc. AAPL Acció 212,40 € 12:37:05 +0,85 %'])
   })
 
-  // Compra (US6.1): només qui pot operar pot triar un resultat
-  it('per defecte no mostra el botó "Compra"', async () => {
-    apiGet.mockResolvedValue([APPLE])
+  // Fitxa (US10.1): les files ja no tenen "Compra" ni "Ven"; tota la fila obre la fitxa
+  it('cada resultat enllaça a la fitxa de l\'actiu, amb el "›" i sense botons per operar', async () => {
+    apiGet.mockResolvedValue([APPLE, MSCI])
     const wrapper = mount(AssetSearch)
     await flushPromises()
 
-    expect(wrapper.find('[data-test="asset-select"]').exists()).toBe(false)
-  })
-
-  it('amb selectable, "Compra" emet l\'actiu triat', async () => {
-    apiGet.mockResolvedValue([APPLE, MSCI])
-    const wrapper = mount(AssetSearch, { props: { selectable: true } })
-    await flushPromises()
-
-    const buttons = wrapper.findAll('[data-test="asset-select"]')
-    expect(buttons).toHaveLength(2)
-    expect(buttons[1].attributes('aria-label')).toBe('Comprar iShares Core MSCI World')
-
-    await buttons[1].trigger('click')
-
-    expect(wrapper.emitted('select')).toEqual([[MSCI]])
-  })
-
-  // Venda (US6.2): "Ven" només surt als actius dels quals l'usuari té unitats
-  describe('"Ven"', () => {
-    const OWNED = APPLE
-    const NOT_OWNED = MSCI
-
-    it("només surt als actius amb unitats i emet l'actiu", async () => {
-      apiGet.mockResolvedValue([OWNED, NOT_OWNED])
-      const wrapper = mount(AssetSearch, { props: { selectable: true, holdings: { 7: 3 } } })
-      await flushPromises()
-
-      const buttons = wrapper.findAll('[data-test="asset-sell"]')
-      expect(buttons).toHaveLength(1)
-      expect(buttons[0].attributes('aria-label')).toBe('Vendre Apple Inc.')
-
-      await buttons[0].trigger('click')
-
-      expect(wrapper.emitted('sell')).toEqual([[OWNED]])
-    })
-
-    it('"Compra" i "Ven" tenen el mateix estil, i sense "Ven" l\'espai de les accions es manté', async () => {
-      apiGet.mockResolvedValue([OWNED, NOT_OWNED])
-      const wrapper = mount(AssetSearch, { props: { selectable: true, holdings: { 7: 3 } } })
-      await flushPromises()
-
-      expect(wrapper.get('[data-test="asset-sell"]').classes()).toContain('ui-btn--secondary')
-      expect(wrapper.get('[data-test="asset-select"]').classes()).toContain('ui-btn--secondary')
-      expect(wrapper.findAll('.assets__actions')).toHaveLength(2)
-    })
-
-    it('sense selectable no surt encara que hi hagi unitats', async () => {
-      apiGet.mockResolvedValue([OWNED])
-      const wrapper = mount(AssetSearch, { props: { holdings: { 7: 3 } } })
-      await flushPromises()
-
-      expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(false)
-    })
+    const links = wrapper.findAllComponents(RouterLinkStub)
+    expect(links.map((link) => link.props('to'))).toEqual([
+      { name: 'actiu', params: { ticker: 'AAPL' } },
+      { name: 'actiu', params: { ticker: MSCI.ticker } },
+    ])
+    expect(links[0].text()).toBe('Apple Inc.')
+    expect(wrapper.findAll('.assets__chevron')).toHaveLength(2)
+    expect(wrapper.findAll('[data-test="asset-result"] button')).toHaveLength(0)
   })
 
   // Preus en directe (US5.6)
@@ -355,20 +313,6 @@ describe('AssetSearch', () => {
       expect(plain(rows[0].get('[data-test="asset-change"]').text())).toBe('+1,20 %')
       expect(rows[0].get('.assets__quote').classes()).toContain('assets__quote--up')
       expect(rows[1].get('.assets__quote').classes()).toContain('assets__quote--down')
-      wrapper.unmount()
-    })
-
-    it('emet els preus i segueix l\'actiu de la targeta oberta encara que la cerca ja no el mostri', async () => {
-      apiGet.mockResolvedValue([APPLE])
-      const wrapper = mount(AssetSearch, { props: { follow: 9 } })
-      await flushPromises()
-
-      apiGet.mockResolvedValue([APPLE, { ...MSCI, price: 99, price_at: LATER }, TEF])
-      await vi.advanceTimersByTimeAsync(1000)
-
-      const quotes = wrapper.emitted('quotes').at(-1)[0]
-      expect(Object.keys(quotes)).toEqual(['7', '9'])
-      expect(quotes[9]).toEqual({ price: 99, price_at: LATER, daily_change_pct: -0.41, market_open: true })
       wrapper.unmount()
     })
 
