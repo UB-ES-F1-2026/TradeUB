@@ -347,3 +347,52 @@ describe('account store', () => {
     })
   })
 })
+
+// US6.7: cancel·lar una ordre pendent
+describe('account store: cancel·lar una ordre (US6.7)', () => {
+  let store
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useAuthStore().user = { id: 'u1' }
+    store = useAccountStore()
+  })
+
+  it('cancel·la sense PIN i torna a llegir el saldo i les posicions', async () => {
+    apiPost.mockResolvedValue({ order_id: 'ordre-1', status: 'cancellada' })
+    apiGet.mockImplementation(async (path) =>
+      path === '/account/balance'
+        ? { balance: '1000.00', reserved: '0', currency: 'EUR' }
+        : [{ asset_id: 7, units: '5', available_units: '5' }]
+    )
+    store.reserved = 638.2
+
+    const result = await store.cancelOrder('ordre-1')
+
+    expect(apiPost).toHaveBeenCalledWith('/orders/ordre-1/cancel', {})
+    expect(apiPost.mock.calls[0]).toHaveLength(2)
+    expect(result).toEqual({ order_id: 'ordre-1', status: 'cancellada' })
+    expect(store.reserved).toBe(0)
+    expect(store.available).toBe(1000)
+    expect(store.unitsAvailable(7)).toBe(5)
+  })
+
+  it('si no es poden tornar a llegir les posicions, la cancel·lació no falla', async () => {
+    apiPost.mockResolvedValue({ order_id: 'ordre-1', status: 'cancellada' })
+    apiGet.mockImplementation(async (path) => {
+      if (path === '/account/balance') return { balance: '1000.00', reserved: '0' }
+      throw new ApiError(500, 'Error')
+    })
+
+    await expect(store.cancelOrder('ordre-1')).resolves.toMatchObject({ status: 'cancellada' })
+  })
+
+  it("si la cancel·lació falla, llança l'error i no torna a llegir res", async () => {
+    const failure = new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.')
+    apiPost.mockRejectedValue(failure)
+
+    await expect(store.cancelOrder('ordre-1')).rejects.toBe(failure)
+    expect(apiGet).not.toHaveBeenCalled()
+  })
+})

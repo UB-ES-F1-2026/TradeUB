@@ -22,8 +22,9 @@ export const MOVEMENT_TYPE_OPTIONS = [
 
 export const movementTypeLabel = (type) => MOVEMENT_TYPE_LABELS[type] ?? type
 
-// Estat d'una compra o venda de l'historial (US6.6): 'executada', 'pendent' o 'rebutjada'. Els ingressos i les
-// retirades no en tenen (la columna "Estat" queda buida), encara que el backend els marqui com a executats
+// Estat d'una compra o venda de l'historial (US6.6): 'executada', 'pendent', 'rebutjada' o 'cancellada' (US6.7). Els
+// ingressos i les retirades no en tenen (la columna "Estat" queda buida), encara que el backend els marqui com a
+// executats
 export function movementStatus(movement) {
   if (movement.type !== 'compra' && movement.type !== 'venda') return null
   return movement.status ?? 'executada'

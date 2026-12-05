@@ -1,6 +1,15 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// ApiError és a services/api, que carrega el client de Supabase: a la CI no hi ha .env
+vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
+
+import { ApiError } from '../services/api'
 import {
+  CANCEL_ORDER_ERROR,
+  cancelOrderErrorMessage,
   formatOrderPrice,
+  isCancellable,
+  isOrderOutdated,
   formatUnits,
   orderDetail,
   orderResult,
@@ -158,6 +167,35 @@ describe('utils/orders', () => {
     const rows = Object.fromEntries(rowsOf(BUY).map((row) => [row.key, row]))
 
     expect(rows.created).toBeUndefined()
+  })
+})
+
+// US6.7: cancel·lar una ordre pendent
+describe('utils/orders: cancel·lació (US6.7)', () => {
+  it("tradueix l'estat cancel·lada amb punt volat i la insígnia neutra", () => {
+    expect(orderStatusLabel('cancellada')).toBe('Cancel·lada')
+    expect(orderStatusVariant('cancellada')).toBe('neutral')
+  })
+
+  it('només es pot cancel·lar una ordre pendent', () => {
+    expect(isCancellable('pendent')).toBe(true)
+    for (const status of ['executada', 'rebutjada', 'cancellada', null]) {
+      expect(isCancellable(status)).toBe(false)
+    }
+  })
+
+  it("mostra el missatge del backend i, si no n'hi ha, un de general", () => {
+    expect(cancelOrderErrorMessage(new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.')))
+      .toBe('Aquesta ordre ja no es pot cancel·lar.')
+    expect(cancelOrderErrorMessage(new ApiError(404, 'Operació no trobada'))).toBe('Operació no trobada')
+    expect(cancelOrderErrorMessage(new TypeError('Failed to fetch'))).toBe(CANCEL_ORDER_ERROR)
+    expect(cancelOrderErrorMessage(new ApiError(401, 'Cal iniciar sessió'))).toBe(CANCEL_ORDER_ERROR)
+  })
+
+  it("un 409 vol dir que l'ordre ja no és pendent", () => {
+    expect(isOrderOutdated(new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.'))).toBe(true)
+    expect(isOrderOutdated(new ApiError(500, 'Error'))).toBe(false)
+    expect(isOrderOutdated(new Error('x'))).toBe(false)
   })
 })
 
