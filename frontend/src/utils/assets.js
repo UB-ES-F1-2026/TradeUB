@@ -8,6 +8,10 @@ export const ASSETS_LOAD_ERROR = "No s'ha pogut carregar el catàleg d'actius. T
 // Text literal del criteri d'acceptació de la US5.1
 export const NO_ASSETS_FOUND = "No s'han trobat actius"
 
+// Fitxa d'un actiu (US10.1): GET /assets/{ticker}. El 404 porta el text literal del criteri
+export const ASSET_NOT_FOUND = "No s'ha trobat l'actiu."
+export const ASSET_LOAD_ERROR = "No s'ha pogut carregar l'actiu. Torna-ho a provar."
+
 // El backend desa el tipus com a 'accio', 'etf' o 'cripto' (US5.7); el text visible el posa el frontend
 const ASSET_TYPE_LABELS = { accio: 'Acció', etf: 'ETF', cripto: 'Cripto' }
 

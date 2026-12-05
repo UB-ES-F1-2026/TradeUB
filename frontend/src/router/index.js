@@ -14,10 +14,21 @@ const routes = [
         redirect: '/actius'
     },
     {
+        // La fitxa (US10.1) penja d'Actius perquè la barra marqui "Actius" també a dins
         path: '/actius',
-        name: 'actius',
-        component: () => import('../views/ActiusView.vue'),
-        meta: { requiresAuth: true }
+        meta: { requiresAuth: true },
+        children: [
+            {
+                path: '',
+                name: 'actius',
+                component: () => import('../views/ActiusView.vue')
+            },
+            {
+                path: ':ticker',
+                name: 'actiu',
+                component: () => import('../views/AssetDetailView.vue')
+            }
+        ]
     },
     {
         path: '/cartera',

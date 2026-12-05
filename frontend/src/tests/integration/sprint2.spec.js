@@ -72,6 +72,12 @@ const fetchMock = vi.fn(async (url, init = {}) => {
     const found = backend.catalog.filter((a) => `${a.name} ${a.ticker}`.toLowerCase().includes(q) || a.isin.toLowerCase() === q)
     return json(200, found.sort((a, b) => a.name.localeCompare(b.name)))
   }
+  // Fitxa d'un actiu (US10.1): com la cerca, no cal estar verificat
+  const ticker = route.match(/^GET \/assets\/(\w+)$/)?.[1]
+  if (ticker) {
+    const asset = backend.catalog.find((a) => a.ticker === ticker.toUpperCase())
+    return asset ? json(200, asset) : json(404, { detail: "No s'ha trobat l'actiu." })
+  }
   if (!backend.verified) return NOT_VERIFIED
   if (route === 'GET /account/balance') return json(200, { balance: backend.balance.toFixed(2), currency: 'EUR' })
   if (route === 'POST /account/deposits') {
@@ -380,15 +386,26 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     expect(wrapper.find('[data-test="no-results"]').text()).toBe("No s'han trobat actius")
   })
 
-  it('l\'usuari verificat pot comprar qualsevol resultat i només pot vendre els actius de què té posició', async () => {
+  // US10.1: les files d'Actius ja no tenen "Compra" ni "Ven"; s'obre la fitxa i s'hi compra i s'hi ven
+  it('l\'usuari verificat pot comprar qualsevol actiu des de la fitxa i només pot vendre els actius de què té posició', async () => {
     backend.verified = true
     backend.positions = [{ asset_id: 2, units: 3 }]
     await mountAt('/actius')
+    await vi.waitFor(() => expect(names()).toHaveLength(3))
+    expect(wrapper.findAll('[data-test="asset-result"] button')).toHaveLength(0)
 
-    await vi.waitFor(() => expect(wrapper.findAll('[data-test="asset-sell"]')).toHaveLength(1))
-    const rows = wrapper.findAll('[data-test="asset-result"]')
-    expect(rows.every((r) => r.find('[data-test="asset-select"]').text() === 'Compra')).toBe(true)
-    expect(rows[0].get('[data-test="asset-sell"]').text()).toBe('Ven')
+    // Apple (amb posició): "Compra" i "Ven"
+    await wrapper.findAll('[data-test="asset-link"]')[0].trigger('click')
+    await vi.waitFor(() => expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(true))
+    expect(wrapper.get('[data-test="asset-name"]').text()).toBe('Apple Inc.')
+    expect(wrapper.get('[data-test="asset-buy"]').text()).toBe('Compra')
+    expect(wrapper.get('[data-test="asset-sell"]').text()).toBe('Ven')
+
+    // Microsoft (sense posició): només "Compra"
+    await router.push('/actius/MSFT')
+    await vi.waitFor(() => expect(wrapper.find('[data-test="asset-name"]').text()).toBe('Microsoft Corp.'))
+    expect(wrapper.get('[data-test="asset-buy"]').text()).toBe('Compra')
+    expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(false)
   })
 
   it('cada resultat mostra el preu, la variació amb signe i color i la data', async () => {
