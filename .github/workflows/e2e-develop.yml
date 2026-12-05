@@ -61,6 +61,24 @@ jobs:
         if: steps.secrets.outputs.ready == 'true'
         run: npx playwright install --with-deps chromium
 
+      # El CD del backend acaba abans que Azure canviï el contenidor, i mentrestant el vell també respon 200:
+      # s'espera un minut i després 5 respostes ràpides seguides, amb un màxim de 4 minuts en total
+      - name: Esperar el backend de DEV
+        if: steps.secrets.outputs.ready == 'true'
+        env:
+          API_URL: ${{ secrets.VITE_API_URL_DEV }}
+        working-directory: .
+        run: |
+          sleep 60
+          ok=0
+          while [ "$SECONDS" -lt 240 ]; do
+            if curl -sf --max-time 3 -o /dev/null "$API_URL/health"; then ok=$((ok + 1)); else ok=0; fi
+            if [ "$ok" -ge 5 ]; then echo "Backend de DEV llest"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::El backend de DEV no respon bé a /health després de 4 minuts"
+          exit 1
+
       - name: Executar els tests E2E
         if: steps.secrets.outputs.ready == 'true'
         run: npm run e2e
