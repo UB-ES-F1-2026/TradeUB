@@ -21,6 +21,8 @@ const props = defineProps({
   title: { type: String, required: true },
   // async (pin) => resultat. Si llança un error, el diàleg decideix si és del PIN o de l'operació
   confirm: { type: Function, required: true },
+  // L'operació ja s'ha fet: en lloc del formulari es mostra el slot "result", dins del mateix diàleg (US6.3)
+  done: { type: Boolean, default: false },
 })
 const emit = defineEmits(['cancel', 'done', 'error'])
 
@@ -124,7 +126,13 @@ function goToProfile() {
     :closable="false"
     @close="cancel"
   >
+    <slot
+      v-if="done"
+      name="result"
+    />
+
     <form
+      v-else
       class="pin-dialog__form"
       novalidate
       data-test="pin-dialog"
