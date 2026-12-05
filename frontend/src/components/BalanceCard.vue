@@ -1,14 +1,12 @@
 <script setup>
-import { computed, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import { UiAlert, UiCard } from './ui'
 import { useAccountStore } from '../stores/account'
 import { formatCurrency } from '../utils/currency'
 
+// El reservat és el total estimat de les compres pendents (US6.6), que surt de GET /account/balance. El disponible
+// és el saldo menys el reservat
 const account = useAccountStore()
-
-// shortcut: encara no hi ha ordres, el reservat és 0; llegir-lo del backend quan existeixin les ordres pendents
-const reserved = 0
-const available = computed(() => account.balance - reserved)
 
 const format = (amount) => formatCurrency(amount, account.currency)
 
@@ -54,7 +52,7 @@ onMounted(account.fetchBalance)
             class="balance__amount tabular"
             data-test="available"
           >
-            {{ format(available) }}
+            {{ format(account.available) }}
           </dd>
         </div>
         <div>
@@ -65,7 +63,7 @@ onMounted(account.fetchBalance)
             class="balance__amount tabular"
             data-test="reserved"
           >
-            {{ format(reserved) }}
+            {{ format(account.reserved) }}
           </dd>
           <dd class="balance__hint">
             En ordres pendents

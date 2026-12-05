@@ -1,5 +1,12 @@
 import { describe, it, expect } from 'vitest'
-import { formatOrderPrice, formatUnits, orderDetail, orderSideLabel, orderStatusLabel } from '../utils/orders'
+import {
+  formatOrderPrice,
+  formatUnits,
+  orderDetail,
+  orderSideLabel,
+  orderStatusLabel,
+  orderStatusVariant,
+} from '../utils/orders'
 
 const rowsOf = (order) => [...orderDetail(order).operation, ...orderDetail(order).amounts]
 
@@ -76,5 +83,79 @@ describe('utils/orders', () => {
     const balance = rowsOf({ ...BUY, balance_after: null }).find((r) => r.key === 'balance')
 
     expect(balance.value).toBe('—')
+  })
+
+  // US6.6: ordres pendents i rebutjades
+  const PENDING_BUY = {
+    ...BUY,
+    status: 'pendent',
+    price: null,
+    amount: null,
+    commission: null,
+    total: null,
+    executed_at: null,
+    balance_after: null,
+    estimated_price: '212.400000',
+    estimated_total: '638.20',
+    rejection_reason: null,
+  }
+
+  it("tradueix els estats nous i en dona la variant de l'insígnia", () => {
+    expect(orderStatusLabel('pendent')).toBe('Pendent')
+    expect(orderStatusLabel('rebutjada')).toBe('Rebutjada')
+    expect(orderStatusVariant('executada')).toBe('success')
+    expect(orderStatusVariant('pendent')).toBe('warning')
+    expect(orderStatusVariant('rebutjada')).toBe('danger')
+  })
+
+  it('una ordre pendent mostra el preu i el total estimats, sense saldo resultant', () => {
+    const detail = orderDetail(PENDING_BUY)
+    const rows = Object.fromEntries(rowsOf(PENDING_BUY).map((row) => [row.key, row]))
+
+    expect(detail.status).toBe('Pendent')
+    expect(detail.statusVariant).toBe('warning')
+    expect(detail.trend).toBe('neutral')
+    expect(plain(detail.headline)).toBe('−638,20 €')
+    expect(rows.price.label).toBe('Preu estimat')
+    expect(plain(rows.price.value)).toBe('212,40 €')
+    expect(rows.date.label).toBe("Data de l'ordre")
+    expect(rows.total.label).toBe('Total estimat')
+    expect(plain(rows.total.value)).toBe('638,20 €')
+    expect(rows.balance).toBeUndefined()
+    expect(rows.commission).toBeUndefined()
+  })
+
+  it('una ordre rebutjada mostra el motiu', () => {
+    const rejected = { ...PENDING_BUY, status: 'rebutjada', rejection_reason: "Saldo insuficient en el moment de l'execució." }
+    const rows = Object.fromEntries(rowsOf(rejected).map((row) => [row.key, row]))
+
+    expect(orderDetail(rejected).statusVariant).toBe('danger')
+    expect(rows.reason.label).toBe('Motiu')
+    expect(rows.reason.value).toBe("Saldo insuficient en el moment de l'execució.")
+  })
+
+  it("una ordre executada a l'obertura mostra el preu real, l'hora d'execució i la data de l'ordre", () => {
+    const executed = {
+      ...BUY,
+      price: '213.000000',
+      created_at: '2026-11-27T22:30:00+00:00',
+      executed_at: '2026-11-30T06:30:00+00:00',
+      estimated_price: '212.400000',
+      estimated_total: '638.20',
+    }
+    const rows = Object.fromEntries(rowsOf(executed).map((row) => [row.key, row]))
+
+    expect(rows.price.label).toBe("Preu d'execució")
+    expect(plain(rows.price.value)).toBe('213,00 €')
+    expect(rows.date.value).toContain('30/11/2026')
+    expect(rows.created.label).toBe("Data de l'ordre")
+    expect(rows.created.value).toContain('27/11/2026')
+    expect(rows.balance).toBeDefined()
+  })
+
+  it('una ordre executada sense passar per pendent no mostra la data de l\'ordre', () => {
+    const rows = Object.fromEntries(rowsOf(BUY).map((row) => [row.key, row]))
+
+    expect(rows.created).toBeUndefined()
   })
 })

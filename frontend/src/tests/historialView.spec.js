@@ -262,4 +262,99 @@ describe("HistorialView: detall d'una compra o venda (US6.5)", () => {
     expect(wrapper.get('[data-test="page-number"]').text()).toBe('Pàgina 2')
     expect(movementCalls()).toHaveLength(callsBefore)
   })
+
+// US6.6: ordres pendents i rebutjades a l'historial
+describe("HistorialView: estat de les ordres (US6.6)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  const pendingBuy = {
+    id: 'ordre-p',
+    created_at: '2026-11-27T22:30:00+00:00',
+    concept: 'Compra de 3 AAPL',
+    amount: '-638.20',
+    type: 'compra',
+    balance_after: null,
+    order_id: 'ordre-p',
+    status: 'pendent',
+  }
+  const rejectedBuy = { ...pendingBuy, id: 'ordre-r', order_id: 'ordre-r', status: 'rebutjada' }
+  const executedSell = {
+    id: 'mov-s',
+    created_at: '2026-11-14T10:00:00+00:00',
+    concept: 'Venda de 2 MSFT',
+    amount: '700.00',
+    type: 'venda',
+    balance_after: '1850.00',
+    order_id: 'ordre-s',
+    status: 'executada',
+  }
+  // El backend marca com a executats els ingressos i les retirades; la columna "Estat" els deixa buits
+  const executedDeposit = { ...deposit, id: 'mov-d', order_id: null, status: 'executada' }
+
+  const rowsOf = (wrapper, group) =>
+    wrapper.get(`[data-test="movements-group-${group}"]`).findAll('[data-test="movement-row"]')
+
+  it('les ordres pendents van en un grup a dalt i la resta en un altre', async () => {
+    mockApi(VERIFIED, { movements: [pendingBuy, executedSell, rejectedBuy, executedDeposit], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const pending = wrapper.get('[data-test="movements-group-pending"]')
+    expect(pending.get('th').text()).toBe('Ordres pendents')
+    expect(rowsOf(wrapper, 'pending')).toHaveLength(1)
+    expect(wrapper.get('[data-test="movements-group-rest"] th').text()).toBe('Moviments')
+    expect(rowsOf(wrapper, 'rest')).toHaveLength(3)
+    expect(wrapper.text()).toContain('Estat')
+  })
+
+  it('sense ordres pendents no hi ha grups ni títols', async () => {
+    mockApi(VERIFIED, { movements: [executedSell, executedDeposit], has_more: false })
+    const wrapper = await mountHistorial()
+
+    expect(wrapper.find('[data-test="movements-group-pending"]').exists()).toBe(false)
+    expect(wrapper.find('.movements__group').exists()).toBe(false)
+    expect(wrapper.findAll('[data-test="movement-row"]')).toHaveLength(2)
+  })
+
+  it("cada compra o venda porta l'insígnia del seu estat, i els ingressos cap", async () => {
+    mockApi(VERIFIED, { movements: [pendingBuy, executedSell, rejectedBuy, executedDeposit], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const status = (row) => row.get('[data-test="movement-status"]')
+    const [pending] = rowsOf(wrapper, 'pending')
+    const [sell, rejected, depositRow] = rowsOf(wrapper, 'rest')
+    expect(status(pending).text()).toBe('Pendent')
+    expect(status(pending).get('.ui-badge').classes()).toContain('ui-badge--warning')
+    expect(status(sell).text()).toBe('Executada')
+    expect(status(sell).get('.ui-badge').classes()).toContain('ui-badge--success')
+    expect(status(rejected).text()).toBe('Rebutjada')
+    expect(status(rejected).get('.ui-badge').classes()).toContain('ui-badge--danger')
+    expect(status(depositRow).find('.ui-badge').exists()).toBe(false)
+  })
+
+  it('una ordre pendent o rebutjada no té saldo resultant i el seu import és estimat', async () => {
+    mockApi(VERIFIED, { movements: [pendingBuy, rejectedBuy, executedSell], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const [pending] = rowsOf(wrapper, 'pending')
+    const [rejected, sell] = rowsOf(wrapper, 'rest')
+    expect(pending.get('[data-test="movement-balance"]').text()).toBe('')
+    expect(pending.get('[data-test="movement-amount"]').classes()).toContain('movements__amount--estimated')
+    expect(rejected.get('[data-test="movement-balance"]').text()).toBe('')
+    expect(sell.get('[data-test="movement-balance"]').text()).toMatch(/1\.850,00\s€/)
+    expect(sell.get('[data-test="movement-amount"]').classes()).toContain('movements__amount--in')
+  })
+
+  it("una ordre pendent obre el detall com la resta d'ordres", async () => {
+    mockApi(VERIFIED, { movements: [pendingBuy], has_more: false })
+    const wrapper = await mountHistorial()
+
+    await rowsOf(wrapper, 'pending')[0].trigger('click')
+    await flushPromises()
+
+    expect(apiGet).toHaveBeenCalledWith('/orders/ordre-p')
+  })
+})
 })

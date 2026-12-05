@@ -59,7 +59,8 @@ modificar-la.
 
 <UiCard variant="default|glass" padding="sm|md|lg">...</UiCard>
 <UiAlert variant="info|success|warning|error">Missatge</UiAlert>
-<UiBadge variant="neutral|success|danger|info|on-dark">+4,82 %</UiBadge>
+<!-- warning: estat "Pendent" de les ordres (US6.6); success i danger, "Executada" i "Rebutjada" -->
+<UiBadge variant="neutral|success|danger|info|warning|on-dark">+4,82 %</UiBadge>
 <UiLogo to="/" size="sm|md|lg" :mark-only="bool" />
 
 <!-- Resposta tancada (una sola opció). Si va dins d'un <fieldset> amb <legend>, no cal label -->

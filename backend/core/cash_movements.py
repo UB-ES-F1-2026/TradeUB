@@ -2,8 +2,9 @@
 
 Totes les operacions amb diners ficticis passen per la funció de Postgres
 ``process_cash_movement`` (la versió vigent és a
-supabase/migrations/20261125120000_orders_create.sql), que bloqueja la fila d'``accounts``, actualitza el saldo i registra el
-moviment en una sola transacció. Si falla, no es desa cap canvi.
+supabase/migrations/20261201140000_pending_orders.sql), que bloqueja la fila d'``accounts``, comprova el saldo
+disponible (el saldo menys les reserves de les ordres pendents), actualitza el saldo i registra el moviment en una
+sola transacció. Si falla, no es desa cap canvi.
 """
 
 from decimal import Decimal
