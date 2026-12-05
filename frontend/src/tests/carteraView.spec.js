@@ -55,6 +55,7 @@ async function mountCartera() {
     routes: [
       { path: '/cartera', component: CarteraView },
       { path: '/actius', component: blank },
+      { path: '/actius/:ticker', name: 'actiu', component: blank },
       { path: '/onboarding', name: 'onboarding', component: blank },
     ],
   })
@@ -132,6 +133,19 @@ describe('CarteraView', () => {
     expect(plain(wrapper.get('[data-test="summary-value"]').text())).toBe('2.151,00 €')
     expect(plain(wrapper.get('[data-test="summary-invested"]').text())).toBe('1.350,00 €')
     expect(plain(wrapper.get('[data-test="summary-result"]').text())).toBe('+801,00 € +59,33 %')
+  })
+
+  // US10.1: tota la fila obre la fitxa de l'actiu, i el nom n'és l'enllaç
+  it('en prémer una posició obre la fitxa de l\'actiu', async () => {
+    mockApi(VERIFIED, [apple, world])
+    const { wrapper, router } = await mountCartera()
+
+    expect(wrapper.findAll('[data-test="position-link"]').map((link) => link.attributes('href')))
+      .toEqual(['/actius/IWDA', '/actius/AAPL'])
+    await wrapper.findAll('[data-test="position-row"]')[1].trigger('click')
+    await flushPromises()
+
+    expect(router.currentRoute.value.fullPath).toBe('/actius/AAPL')
   })
 
   it('sense posicions convida a explorar actius i no mostra el resum', async () => {
