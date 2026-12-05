@@ -5,12 +5,15 @@ import { formatGainLoss, formatGainLossPct, gainLossTrend, portfolioSummary } fr
 
 // Resum de la Cartera (US8.1): valor total, import invertit i guany o pèrdua de les posicions, sense l'efectiu.
 // Rep les posicions amb el preu en directe, així que es recalcula amb cada preu nou
+// realized: guany o pèrdua de les vendes ja fetes (US8.8), en euros; null si no n'hi ha cap o no s'ha pogut carregar
 const props = defineProps({
   positions: { type: Array, required: true },
+  realized: { type: Number, default: null },
 })
 
 const summary = computed(() => portfolioSummary(props.positions))
 const trend = computed(() => gainLossTrend(summary.value.amount))
+const realizedTrend = computed(() => gainLossTrend(props.realized ?? 0))
 </script>
 
 <template>
@@ -53,6 +56,18 @@ const trend = computed(() => gainLossTrend(summary.value.amount))
         >
           {{ formatGainLoss(summary.amount) }}
           <span class="summary__pct">{{ formatGainLossPct(summary.pct, summary.amount) }}</span>
+        </dd>
+      </div>
+      <div v-if="realized !== null">
+        <dt class="summary__label">
+          Guany o pèrdua realitzat
+        </dt>
+        <dd
+          class="summary__amount summary__result tabular"
+          :class="`summary__result--${realizedTrend}`"
+          data-test="summary-realized"
+        >
+          {{ formatGainLoss(realized) }}
         </dd>
       </div>
     </dl>
