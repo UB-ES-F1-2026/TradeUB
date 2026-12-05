@@ -74,6 +74,32 @@ describe('OrderDetailDialog', () => {
     expect(field(wrapper, 'total')).toBe('636,20 €')
   })
 
+  it('en una venda executada mostra el guany o la pèrdua entre l\'import net i el saldo (US8.8)', async () => {
+    apiGet.mockResolvedValue({ ...BUY, side: 'venda', total: '636.20', realized_pnl: '6.93' })
+    const wrapper = await mountDetail()
+
+    const keys = wrapper.findAll('[data-test^="order-"].order__row').map((row) => row.attributes('data-test'))
+    expect(keys.slice(-3)).toEqual(['order-total', 'order-realized-pnl', 'order-balance'])
+    expect(wrapper.get('[data-test="order-realized-pnl"] dt').text()).toBe('Guany o pèrdua')
+    expect(field(wrapper, 'realized-pnl')).toBe('+6,93 €')
+    expect(wrapper.get('[data-test="order-realized-pnl"] dd').classes()).toContain('order__value--up')
+  })
+
+  it('una venda amb pèrdua la mostra amb el signe menys i en vermell (US8.8)', async () => {
+    apiGet.mockResolvedValue({ ...BUY, side: 'venda', total: '636.20', realized_pnl: '-4.10' })
+    const wrapper = await mountDetail()
+
+    expect(field(wrapper, 'realized-pnl')).toBe('−4,10 €')
+    expect(wrapper.get('[data-test="order-realized-pnl"] dd').classes()).toContain('order__value--down')
+  })
+
+  it('una compra o una venda sense resultat no mostren la fila (US8.8)', async () => {
+    apiGet.mockResolvedValue({ ...BUY, realized_pnl: null })
+    const wrapper = await mountDetail()
+
+    expect(wrapper.find('[data-test="order-realized-pnl"]').exists()).toBe(false)
+  })
+
   it("si l'ordre no existeix mostra el missatge del backend", async () => {
     apiGet.mockRejectedValue(new ApiError(404, 'Operació no trobada'))
     const wrapper = await mountDetail()
