@@ -63,6 +63,8 @@ describe('marketNotes', () => {
 
     expect(up).toMatchObject({ ticker: 'NVDA', trend: 'up' })
     expect(down).toMatchObject({ ticker: 'TSLA', trend: 'down' })
+    // US17.2: la variació amb signe, que la targeta mostra en gran
+    expect(normalize([up.change, down.change])).toEqual(['+2,47 %', '−3,12 %'])
   })
 
   // C2: si cap actiu no es mou, no hi ha avisos (la secció diu "No hi ha moviments destacats")
