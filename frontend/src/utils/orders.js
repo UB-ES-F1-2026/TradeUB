@@ -57,6 +57,11 @@ export function formatOrderPrice(price) {
 
 const formatDateTime = (iso) => `${formatMovementDate(iso)} · ${formatMovementTime(iso)}`
 
+const money = (value) => formatCurrency(Number(value))
+
+// A la venda la comissió es resta de l'import: es mostra en negatiu
+const formatCommission = (commission, isSale) => (isSale ? formatSignedAmount(-Number(commission)) : money(commission))
+
 // Data i hora de l'execució, a l'hora local de l'usuari: "13/11/2026 · 10:42". Sense execució, la de l'ordre
 export function formatOrderDateTime(order) {
   return formatDateTime(order.executed_at ?? order.created_at)
@@ -68,7 +73,6 @@ export function formatOrderDateTime(order) {
 // Una ordre pendent o rebutjada (US6.6) no té preu ni imports reals: es mostren el preu i el total estimats del
 // moment de crear-la, i cap saldo resultant. La rebutjada també mostra el motiu
 export function orderDetail(order) {
-  const money = (value) => formatCurrency(Number(value))
   const isSale = order.side === 'venda'
   const executed = order.status === ORDER_STATUS.executed
   const units = formatUnits(order.units)
@@ -107,13 +111,7 @@ export function orderDetail(order) {
           value: money(order.amount),
           numeric: true,
         },
-        // A la venda la comissió es resta de l'import: es mostra en negatiu
-        {
-          key: 'commission',
-          label: 'Comissió',
-          value: isSale ? formatSignedAmount(-Number(order.commission)) : money(order.commission),
-          numeric: true,
-        },
+        { key: 'commission', label: 'Comissió', value: formatCommission(order.commission, isSale), numeric: true },
         {
           key: 'total',
           label: isSale ? 'Import net abonat' : 'Total carregat',
@@ -140,5 +138,51 @@ export function orderDetail(order) {
     statusVariant: orderStatusVariant(order.status),
     operation,
     amounts,
+  }
+}
+
+// Resultat d'una compra o venda just després de confirmar-la amb el PIN (US6.3), a partir de la resposta de
+// POST /orders/buy o /orders/sell. `units` i `ticker` són els de l'ordre: el camp units de la resposta són les unitats
+// de la posició després de l'operació. Una ordre pendent (US6.6) porta el preu i els imports estimats
+export const PENDING_ORDER_NOTE = "L'ordre s'executarà a l'obertura al preu d'aquell moment."
+
+export function orderResult(side, units, ticker, result) {
+  const isSale = side === 'venda'
+  const executed = result.status === ORDER_STATUS.executed
+  // La compra carrega el total (import + comissió) i la venda abona el net (import − comissió)
+  const total = isSale ? result.net : result.total
+  const label = orderSideLabel(side)
+  const quantity = `${formatUnits(units)} ${ticker}`
+  return {
+    title: executed ? `${label} executada` : 'Ordre pendent',
+    executed,
+    // Una ordre pendent encara no ha mogut diners: l'import és aproximat i sense signe
+    headline: executed ? formatSignedAmount(isSale ? total : -Number(total)) : `≈ ${money(total)}`,
+    trend: executed ? (isSale ? 'up' : 'down') : 'neutral',
+    concept: `${label} de ${quantity}`,
+    status: orderStatusLabel(result.status),
+    statusVariant: orderStatusVariant(result.status),
+    groups: [
+      {
+        key: 'result',
+        rows: [
+          { key: 'units', label: 'Unitats', value: quantity, numeric: true },
+          {
+            key: 'price',
+            label: executed ? "Preu d'execució" : 'Preu estimat',
+            value: formatOrderPrice(result.price),
+            numeric: true,
+          },
+          { key: 'commission', label: 'Comissió', value: formatCommission(result.commission, isSale), numeric: true },
+          {
+            key: 'total',
+            label: executed ? (isSale ? 'Import net abonat' : 'Total carregat') : 'Total estimat',
+            value: money(total),
+            numeric: true,
+            strong: true,
+          },
+        ],
+      },
+    ],
   }
 }

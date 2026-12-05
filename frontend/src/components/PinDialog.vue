@@ -5,23 +5,24 @@ import { ApiError } from '../services/api'
 import { useProfileStore } from '../stores/profile'
 import { UiAlert, UiButton, UiDialog, UiInput } from './ui'
 import {
-  PIN_CHECK_FAILED_ERROR,
   PIN_FORMAT_ERROR,
-  PIN_INCORRECT_ERROR,
   PIN_LENGTH,
   PIN_NOT_CONFIGURED_ERROR,
+  classifyPinError,
   isValidPin,
-  pinErrorMessage,
 } from '../utils/pin'
 
 // Diàleg que demana el PIN de seguretat (US1.5) abans d'executar una operació: retirada (US3.3) i, més endavant,
 // compra i venda. L'operació la fa el pare amb `confirm(pin)`, que envia el PIN a la capçalera X-PIN.
-// Els errors del PIN es resolen aquí; qualsevol altre error tanca el diàleg i el rep el pare amb l'event `error`
+// Els errors del PIN es resolen aquí; qualsevol altre error tanca el diàleg i el rep el pare amb l'event `error`.
+// US1.6: el PIN incorrecte diu quants intents queden, i amb el PIN bloquejat el diàleg es queda obert amb l'avís
 const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, required: true },
   // async (pin) => resultat. Si llança un error, el diàleg decideix si és del PIN o de l'operació
   confirm: { type: Function, required: true },
+  // L'operació ja s'ha fet: en lloc del formulari es mostra el slot "result", dins del mateix diàleg (US6.3)
+  done: { type: Boolean, default: false },
 })
 const emit = defineEmits(['cancel', 'done', 'error'])
 
@@ -90,16 +91,21 @@ async function submit() {
     emit('done', result)
   } catch (e) {
     loading.value = false
-    const message = e instanceof ApiError ? pinErrorMessage(e.status, e.message) : ''
-    if (message === PIN_INCORRECT_ERROR) {
-      // El diàleg es queda obert i el camp es buida
-      pinError.value = message
+    const error = e instanceof ApiError ? classifyPinError(e.status, e.message) : null
+    if (error?.kind === 'incorrect') {
+      // El diàleg es queda obert i el camp es buida; el missatge porta els intents que queden
+      pinError.value = error.message
       pin.value = ''
       submitted.value = false
-    } else if (message === PIN_NOT_CONFIGURED_ERROR) {
+    } else if (error?.kind === 'locked') {
+      // Massa intents: l'avís diu quan es pot tornar a provar, i l'operació no rep l'error
+      alert.value = error.message
+      pin.value = ''
+      submitted.value = false
+    } else if (error?.kind === 'missing') {
       pinMissing.value = true
-    } else if (message === PIN_CHECK_FAILED_ERROR) {
-      alert.value = message
+    } else if (error?.kind === 'check-failed') {
+      alert.value = error.message
     } else {
       emit('error', e)
     }
@@ -120,7 +126,13 @@ function goToProfile() {
     :closable="false"
     @close="cancel"
   >
+    <slot
+      v-if="done"
+      name="result"
+    />
+
     <form
+      v-else
       class="pin-dialog__form"
       novalidate
       data-test="pin-dialog"

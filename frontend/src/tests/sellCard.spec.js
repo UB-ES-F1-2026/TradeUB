@@ -159,8 +159,11 @@ describe('SellCard', () => {
       expect(wrapper.get('[data-test="pin-dialog"]').text()).toContain(`3 unitats de AAPL. Rebràs ${eur(29.99)}`)
     })
 
-    it('ven amb el PIN a la capçalera, actualitza el saldo i la posició i tanca la targeta', async () => {
-      apiPost.mockResolvedValue({ balance: '129.99', units: '2', amount: '30.30', commission: '0.31', net: '29.99' })
+    it('ven amb el PIN a la capçalera, actualitza el saldo i la posició i en mostra el resultat', async () => {
+      apiPost.mockResolvedValue({
+        order_id: 'o-1', status: 'executada', price: '10.10', balance: '129.99', units: '2', amount: '30.30',
+        commission: '0.31', net: '29.99',
+      })
       const { wrapper } = await mountCard({ held: 5, balance: 100 })
       await continueWith(wrapper, '3')
       // Després de la venda es tornen a llegir les posicions
@@ -175,6 +178,11 @@ describe('SellCard', () => {
       )
       expect(useAccountStore().balance).toBe(129.99)
       expect(useAccountStore().unitsHeld(7)).toBe(2)
+      expect(wrapper.text()).toContain('Venda executada')
+      expect(wrapper.get('[data-test="order-concept"]').text()).toBe('Venda de 3 AAPL')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
@@ -273,7 +281,7 @@ describe('SellCard', () => {
     })
 
     it('una venda pendent no canvia la posició, però sí les unitats lliures', async () => {
-      apiPost.mockResolvedValue({ status: 'pendent', balance: '100.00', units: '2', net: '29.99' })
+      apiPost.mockResolvedValue({ status: 'pendent', price: '10.10', balance: '100.00', units: '2', net: '29.99' })
       const { wrapper } = await mountCard({ held: 5, asset: { ...ASSET, market_open: false } })
       await continueWith(wrapper, '3')
       apiGet.mockResolvedValue([{ asset_id: 7, units: '5.00000000', available_units: 2 }])
@@ -283,6 +291,10 @@ describe('SellCard', () => {
       expect(apiGet).toHaveBeenLastCalledWith('/account/positions')
       expect(useAccountStore().unitsHeld(7)).toBe(5)
       expect(useAccountStore().unitsAvailable(7)).toBe(2)
+      expect(wrapper.text()).toContain('Ordre pendent')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 

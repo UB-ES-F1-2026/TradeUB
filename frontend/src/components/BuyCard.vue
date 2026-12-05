@@ -3,7 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
 import MarketClosedNotice from './MarketClosedNotice.vue'
-import PinDialog from './PinDialog.vue'
+import OrderPinDialog from './OrderPinDialog.vue'
 import UnitPrice from './UnitPrice.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
 import { assetTypeLabel } from '../utils/assets'
@@ -76,8 +76,8 @@ function clearUnitsMessages() {
 }
 
 // --- PIN -----------------------------------------------------------------------------------------------------
-// "Continua" obre el diàleg del PIN (PinDialog, issue 130) amb el resum de la compra, com a la retirada. Els errors
-// del PIN els resol el diàleg; la resta els rep showBuyError
+// "Continua" obre el diàleg del PIN (OrderPinDialog, issue 130) amb el resum de la compra, com a la retirada. Els errors
+// del PIN els resol el diàleg; la resta els rep showBuyError. Si la compra va bé, el diàleg en mostra el resultat (US6.3)
 const pinOpen = ref(false)
 
 // Clau d'idempotència de la compra (US6.6). Es genera en prémer "Continua" i es reutilitza si l'usuari torna a
@@ -105,8 +105,8 @@ function cancelPin() {
 // El diàleg la crida amb el PIN escrit
 const buy = (pin) => account.buy(props.asset.id, units.value, pin, idempotencyKey.value)
 
-// El saldo nou (o el reservat, si l'ordre ha quedat pendent) i la posició ja són al store. La targeta es tanca
-// sense missatge d'èxit
+// El saldo nou (o el reservat, si l'ordre ha quedat pendent) i la posició ja són al store. La targeta es tanca quan
+// l'usuari tanca el resultat
 function onBought() {
   pinOpen.value = false
   idempotencyKey.value = null
@@ -251,12 +251,14 @@ function showBuyError(e) {
       </div>
     </form>
 
-    <PinDialog
+    <OrderPinDialog
       :open="pinOpen"
-      title="Confirma la compra"
+      side="compra"
+      :units="units"
+      :ticker="asset.ticker"
       :confirm="buy"
       @cancel="cancelPin"
-      @done="onBought"
+      @close="onBought"
       @error="showBuyError"
     >
       <template v-if="quote">
@@ -269,7 +271,7 @@ function showBuyError(e) {
       >
         <MarketClosedNotice />
       </template>
-    </PinDialog>
+    </OrderPinDialog>
   </UiCard>
 </template>
 

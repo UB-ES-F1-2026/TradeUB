@@ -3,10 +3,11 @@ import { computed, onMounted, ref } from 'vue'
 import { useProfileStore } from '../stores/profile'
 import {
   PIN_ALREADY_SET_NOTICE,
-  PIN_CURRENT_ERROR,
   PIN_FORMAT_ERROR,
   PIN_LENGTH,
+  PIN_LOCKED_STATUS,
   PIN_SAVE_ERROR,
+  isCurrentPinError,
   validatePinForm,
 } from '../utils/pin'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
@@ -47,17 +48,22 @@ function cancel() {
   editing.value = false
 }
 
-// Els errors de format i del PIN actual (el detail del backend, a ApiError.message) van al seu camp;
-// qualsevol altre error, a l'alerta de la targeta
+// Els errors de format i del PIN actual (el detail del backend, a ApiError.message) van al seu camp, el del PIN actual
+// amb els intents que queden (US1.6). El PIN bloquejat i qualsevol altre error, a l'alerta de la targeta
 function showApiError(err) {
-  if (err?.message === PIN_CURRENT_ERROR && !changing.value) {
+  const currentPinWrong = isCurrentPinError(err?.status, err?.message)
+  if (err?.status === PIN_LOCKED_STATUS) {
+    // Massa intents: el missatge del backend diu quan es pot tornar a provar
+    error.value = err.message
+    form.value.currentPin = ''
+  } else if (currentPinWrong && !changing.value) {
     // Es volia crear un PIN però ja n'hi havia un: el formulari passa a canviar-lo i conserva el PIN nou escrit
     profileStore.pinConfigured = true
     changing.value = true
     errors.value = {}
     warning.value = PIN_ALREADY_SET_NOTICE
-  } else if (err?.message === PIN_CURRENT_ERROR) {
-    errors.value = { currentPin: PIN_CURRENT_ERROR }
+  } else if (currentPinWrong) {
+    errors.value = { currentPin: err.message }
     form.value.currentPin = ''
   } else if (err?.message === PIN_FORMAT_ERROR) {
     errors.value = { newPin: PIN_FORMAT_ERROR }

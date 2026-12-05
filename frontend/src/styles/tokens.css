@@ -61,6 +61,8 @@
   --tub-danger-text: #b91c1c;
   --tub-danger-bg: #fef2f2;
   --tub-danger-border: #fecaca;
+  /* Baixades sobre fons de marca, parella de --tub-green-light */
+  --tub-danger-light: #f87171;
   --tub-ring-danger: rgba(220, 38, 38, 0.16);
   --tub-success-text: #047857;
   --tub-success-bg: #ecfdf5;
