@@ -1,9 +1,17 @@
 <script setup>
 import { ref } from 'vue'
-import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog } from '../components/ui'
+import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog, UiTabs } from '../components/ui'
+import MarketFeed from '../components/MarketFeed.vue'
 
 const text = ref('')
 const dialogOpen = ref(false)
+const tab = ref('tots')
+const tabOptions = [
+  { value: 'tots', label: 'Tots' },
+  { value: 'accio', label: 'Accions' },
+  { value: 'etf', label: 'ETF' },
+  { value: 'cripto', label: 'Cripto' },
+]
 const fileName = ref('')
 const bad = ref('hola')
 const country = ref('')
@@ -18,10 +26,18 @@ const choiceOptions = [
   { id: 'mitja', label: 'Conec el funcionament bàsic' },
   { id: 'alt', label: 'Entenc bé els riscos' },
 ]
+// Targetes d'exemple del carrusel (US17.1): els avisos de debò surten dels preus a Actius (#197)
+const feedItems = [
+  { id: 1, ticker: 'NVDA', title: 'NVIDIA puja un 2,83 %', trend: 'success' },
+  { id: 2, ticker: 'TSLA', title: 'Tesla és el valor que més baixa: −3,67 %', trend: 'danger' },
+  { id: 3, ticker: 'SAN', title: 'Banco Santander és el valor que més puja: +2,95 %', trend: 'success' },
+  { id: 4, ticker: 'ASML', title: 'ASML Holding baixa un 2,14 %', trend: 'danger' },
+  { id: 5, ticker: 'AAPL', title: 'Apple puja un 2,02 %', trend: 'success' },
+]
 const groups = [
   { name: 'Marca', tokens: ['navy', 'navy-2', 'navy-3', 'green', 'green-dark', 'green-light', 'green-soft'] },
   { name: 'Text i superfícies', tokens: ['text', 'text-2', 'text-muted', 'bg', 'surface', 'surface-2', 'border'] },
-  { name: 'Estats', tokens: ['danger', 'success-text', 'info-text', 'warning-text'] },
+  { name: 'Estats', tokens: ['danger', 'danger-light', 'success-text', 'info-text', 'warning-text'] },
 ]
 </script>
 
@@ -132,6 +148,9 @@ const groups = [
         </UiBadge>
         <UiBadge variant="info">
           ETF
+        </UiBadge>
+        <UiBadge variant="warning">
+          Pendent
         </UiBadge>
       </div>
     </section>
@@ -371,6 +390,46 @@ const groups = [
         </template>
       </UiDialog>
     </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        10
+      </p>
+      <h2>Carrusel</h2>
+      <p class="sg__lead">
+        <code>MarketFeed</code>: es desplaça de manera contínua (una targeta cada 6 segons) i s'atura amb el
+        ratolí, el focus del teclat o "Atura". Amb moviment reduït no es mou sola: es desplaça a mà.
+      </p>
+      <MarketFeed
+        :items="feedItems"
+        label="Actualitat del mercat"
+      >
+        <template #item="{ item }">
+          <div class="sg__feed-card">
+            <UiBadge :variant="item.trend">
+              {{ item.ticker }}
+            </UiBadge>
+            <strong>{{ item.title }}</strong>
+          </div>
+        </template>
+      </MarketFeed>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        11
+      </p>
+      <h2>Pestanyes</h2>
+      <p class="sg__lead">
+        <code>UiTabs</code>: tria una opció d'una llista curta, com el tipus d'actiu o el rang d'un gràfic. Les fletxes,
+        Inici i Fi canvien de pestanya.
+      </p>
+      <UiTabs
+        v-model="tab"
+        :options="tabOptions"
+        label="Tipus d'actiu"
+      />
+    </section>
   </div>
 </template>
 
@@ -455,6 +514,11 @@ code {
   gap: var(--tub-space-3);
   font-size: var(--tub-text-xl);
   font-weight: 700;
+}
+.sg__feed-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--tub-space-3);
 }
 .sg__row {
   display: flex;
