@@ -14,6 +14,8 @@ export default defineConfig({
   // Tots els tests fan servir el mateix usuari i el mateix saldo: un darrere l'altre
   workers: 1,
   retries: process.env.CI ? 1 : 0,
+  // La primera càrrega després d'un desplegament pot trigar més que els 5 s per defecte
+  expect: { timeout: 15_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
     baseURL: process.env.E2E_BASE_URL ?? 'https://tradeub-dev.vercel.app',

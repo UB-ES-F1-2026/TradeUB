@@ -241,8 +241,9 @@ per a la demo).
 No són criteris del Sprint 2, però els tests d'acceptació també les cobreixen perquè els canvis de les US següents no
 trenquin el que ja funcionava:
 
-- US6.1 i US6.2: l'usuari verificat veu "Compra" a cada resultat i "Ven" només als actius dels quals té posició.
-  Integració: `l'usuari verificat pot comprar qualsevol resultat i només pot vendre els actius de què té posició`.
+- US6.1 i US6.2: l'usuari verificat veu "Compra" a cada actiu i "Ven" només als actius dels quals té posició. Des de
+  la US10.1 els botons són a la fitxa de l'actiu, no a les files d'Actius. Integració: `l'usuari verificat pot comprar
+  qualsevol actiu des de la fitxa i només pot vendre els actius de què té posició`.
 - US2.4: l'usuari no verificat rep 403 amb "Cal verificar la identitat i acceptar els termes per operar" a les
   posicions, la compra i la venda. Back: `test_unverified_user_cannot_operate[posicions]`, `[compra]` i `[venda]`.
 

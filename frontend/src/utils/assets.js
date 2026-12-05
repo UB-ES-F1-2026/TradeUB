@@ -8,11 +8,30 @@ export const ASSETS_LOAD_ERROR = "No s'ha pogut carregar el catàleg d'actius. T
 // Text literal del criteri d'acceptació de la US5.1
 export const NO_ASSETS_FOUND = "No s'han trobat actius"
 
-// El backend desa el tipus com a 'accio' o 'etf'; el text visible el posa el frontend
-const ASSET_TYPE_LABELS = { accio: 'Acció', etf: 'ETF' }
+// Fitxa d'un actiu (US10.1): GET /assets/{ticker}. El 404 porta el text literal del criteri
+export const ASSET_NOT_FOUND = "No s'ha trobat l'actiu."
+export const ASSET_LOAD_ERROR = "No s'ha pogut carregar l'actiu. Torna-ho a provar."
+
+// El backend desa el tipus com a 'accio', 'etf' o 'cripto' (US5.7); el text visible el posa el frontend
+const ASSET_TYPE_LABELS = { accio: 'Acció', etf: 'ETF', cripto: 'Cripto' }
 
 export function assetTypeLabel(type) {
   return ASSET_TYPE_LABELS[type] ?? type
+}
+
+// Pestanyes per tipus d'actiu (US5.2). "Tots" és la de per defecte i no filtra
+export const ALL_ASSET_TYPES = 'tots'
+export const ASSET_TYPE_TABS = [
+  { value: ALL_ASSET_TYPES, label: 'Tots' },
+  { value: 'accio', label: 'Accions' },
+  { value: 'etf', label: 'ETF' },
+  { value: 'cripto', label: 'Cripto' },
+]
+
+// El filtre per tipus es fa aquí i no al backend: el catàleg és petit, i així es combina amb la cerca (que sí fa el
+// backend) sense tornar a demanar res en canviar de pestanya
+export function filterAssetsByType(assets, type) {
+  return type === ALL_ASSET_TYPES ? assets : assets.filter((asset) => asset.type === type)
 }
 
 // Text literal del criteri de la US5.3 quan falta una dada de la cotització

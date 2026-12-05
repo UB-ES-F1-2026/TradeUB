@@ -10,7 +10,10 @@ router = APIRouter()
 # L'id és el que demana POST /orders/buy per comprar l'actiu triat a la cerca (US6.1).
 # El preu i la variació els calcula Postgres a asset_quotes (#191), mai Python, perquè la cerca,
 # la compra i la venda donin el mateix preu.
-ASSET_COLUMNS = "id, name, ticker, type, price, price_at, daily_change_pct, market_open"
+ASSET_COLUMNS = (
+    "id, name, ticker, isin, type, price, price_at, daily_change_pct, market_open"
+)
+ASSET_NOT_FOUND = "No s'ha trobat l'actiu."
 
 
 @router.get("")
@@ -29,7 +32,7 @@ def search_assets(
     sense memòria cau (``Cache-Control: no-store``).
 
     Returns:
-        Llista de ``{"id", "name", "ticker", "type", "price", "price_at",
+        Llista de ``{"id", "name", "ticker", "isin", "type", "price", "price_at",
         "daily_change_pct", "market_open"}`` ordenada pel nom.
 
     Raises:
@@ -55,3 +58,33 @@ def search_assets(
         ) from e
 
     return result.data
+
+
+@router.get("/{ticker}")
+def get_asset(
+    ticker: str,
+    response: Response,
+    db: Client = Depends(get_admin_client),
+):
+    """Retorna la fitxa d'un actiu amb la mateixa cotització que la cerca."""
+    response.headers["Cache-Control"] = "no-store"
+
+    if re.fullmatch(r"[A-Za-z0-9]+", ticker) is None:
+        raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND)
+
+    try:
+        result = (
+            db.table("asset_quotes")
+            .select(ASSET_COLUMNS)
+            .eq("ticker", ticker.upper())
+            .execute()
+        )
+    except PostgrestAPIError as e:
+        raise HTTPException(
+            status_code=500, detail="No s'ha pogut recuperar el catàleg d'actius"
+        ) from e
+
+    if not result.data:
+        raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND)
+
+    return result.data[0]

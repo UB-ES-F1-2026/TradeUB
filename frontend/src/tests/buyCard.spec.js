@@ -176,8 +176,11 @@ describe('BuyCard', () => {
       expect(wrapper.text()).toContain('El PIN ha de tenir 4 dígits.')
     })
 
-    it('compra amb el PIN a la capçalera, actualitza el saldo i tanca la targeta', async () => {
-      apiPost.mockResolvedValue({ balance: '69.39', cost: '30.30', commission: '0.31', total: '30.61' })
+    it('compra amb el PIN a la capçalera, actualitza el saldo i en mostra el resultat', async () => {
+      apiPost.mockResolvedValue({
+        order_id: 'o-1', status: 'executada', price: '10.10', balance: '69.39', cost: '30.30', commission: '0.31',
+        total: '30.61',
+      })
       const { wrapper } = await mountCard()
       await continueWith(wrapper, '3')
 
@@ -189,6 +192,11 @@ describe('BuyCard', () => {
         { 'X-PIN': '1234', 'Idempotency-Key': expect.stringMatching(UUID) },
       )
       expect(useAccountStore().balance).toBe(69.39)
+      expect(wrapper.text()).toContain('Compra executada')
+      expect(wrapper.get('[data-test="order-concept"]').text()).toBe('Compra de 3 AAPL')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
@@ -308,7 +316,7 @@ describe('BuyCard', () => {
     })
 
     it('una compra pendent torna a llegir el saldo per tenir el reservat', async () => {
-      apiPost.mockResolvedValue({ status: 'pendent', balance: '100.00', units: '0', total: '30.61' })
+      apiPost.mockResolvedValue({ status: 'pendent', price: '10.10', balance: '100.00', units: '0', total: '30.61' })
       apiGet.mockResolvedValue({ balance: '100.00', reserved: '30.61', available: '69.39', currency: 'EUR' })
       const { wrapper } = await mountCard({ asset: { ...ASSET, market_open: false } })
       await continueWith(wrapper, '3')
@@ -318,6 +326,10 @@ describe('BuyCard', () => {
       expect(apiGet).toHaveBeenCalledWith('/account/balance')
       expect(useAccountStore().reserved).toBe(30.61)
       expect(useAccountStore().available).toBe(69.39)
+      expect(wrapper.text()).toContain('Ordre pendent')
+      // US6.3: el diàleg mostra el resultat i la targeta es tanca quan l'usuari el tanca
+      expect(wrapper.emitted('close')).toBeUndefined()
+      await wrapper.get('[data-test="order-result-close"]').trigger('click')
       expect(wrapper.emitted('close')).toHaveLength(1)
     })
 
