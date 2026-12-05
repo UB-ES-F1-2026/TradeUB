@@ -164,8 +164,8 @@ def get_asset_prices(
         start, end = _session_bounds(session_day)
     elif range == "1A":
         end = now
-        start_day = now.astimezone(MADRID).date() - duration
-        start = datetime.combine(start_day, time.min, tzinfo=MADRID).astimezone(UTC)
+        start_day = (now - duration).date()
+        start = datetime.combine(start_day, time.min, tzinfo=UTC)
     else:
         start, end = now - duration, now
 
