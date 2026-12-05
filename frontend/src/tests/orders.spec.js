@@ -1,4 +1,8 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// ApiError és a services/api, que carrega el client de Supabase: a la CI no hi ha .env
+vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
+
 import { ApiError } from '../services/api'
 import {
   CANCEL_ORDER_ERROR,

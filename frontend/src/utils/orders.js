@@ -1,4 +1,3 @@
-import { ApiError } from '../services/api'
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
 
@@ -26,11 +25,14 @@ export const CANCEL_ORDER_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a
 
 export const isCancellable = (status) => status === ORDER_STATUS.pending
 
+// Un ApiError porta el codi HTTP a status. Es comprova pel nom per no dependre de services/api, que carrega Supabase
+const isApiError = (error) => error?.name === 'ApiError' && Number.isInteger(error.status)
+
 export const cancelOrderErrorMessage = (error) =>
-  error instanceof ApiError && error.status !== 401 ? error.message : CANCEL_ORDER_ERROR
+  isApiError(error) && error.status !== 401 ? error.message : CANCEL_ORDER_ERROR
 
 // 409: l'ordre ja no és pendent (s'ha executat a l'obertura o ja s'havia cancel·lat). Cal tornar a llegir-la
-export const isOrderOutdated = (error) => error instanceof ApiError && error.status === 409
+export const isOrderOutdated = (error) => isApiError(error) && error.status === 409
 
 export const orderSideLabel = (side) => SIDE_LABELS[side] ?? side
 export const orderStatusLabel = (status) => STATUS_LABELS[status] ?? status
