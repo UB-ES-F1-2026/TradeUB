@@ -1,5 +1,6 @@
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
+import { formatGainLoss, gainLossTrend } from './portfolio'
 
 // Detall d'una compra o venda (US6.5), tal com el retorna GET /orders/{id}. Tot surt de l'ordre desada: no es
 // recalcula res amb el preu actual de l'actiu
@@ -119,6 +120,16 @@ export function orderDetail(order) {
           numeric: true,
           strong: true,
         },
+        // US8.8: guany o pèrdua de la venda respecte al preu mitjà, entre l'import net i el saldo com al mock
+        ...(isSale && order.realized_pnl != null
+          ? [{
+              key: 'realized-pnl',
+              label: 'Guany o pèrdua',
+              value: formatGainLoss(Number(order.realized_pnl)),
+              numeric: true,
+              trend: gainLossTrend(Number(order.realized_pnl)),
+            }]
+          : []),
         {
           key: 'balance',
           label: 'Saldo resultant',
