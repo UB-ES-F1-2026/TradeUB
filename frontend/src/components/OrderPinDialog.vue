@@ -14,8 +14,9 @@ import { PENDING_ORDER_NOTE, orderResult } from '../utils/orders'
 const props = defineProps({
   open: { type: Boolean, default: false },
   side: { type: String, required: true, validator: (side) => ['compra', 'venda'].includes(side) },
-  // Unitats i ticker de l'ordre que es confirma
-  units: { type: Number, default: null },
+  // Unitats ("0.0125") i ticker de l'ordre que es confirma. En una ordre per import són l'estimació: el resultat mostra
+  // les que retorna el backend
+  units: { type: String, default: null },
   ticker: { type: String, required: true },
   // async (pin) => resposta de POST /orders/buy o /orders/sell
   confirm: { type: Function, required: true },
