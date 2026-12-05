@@ -47,10 +47,21 @@ def load_current_execution() -> str:
             return load_current_function()
     raise AssertionError("No migration executes the sell")
 
-def test_only_whole_positive_units():
+def test_units_admit_up_to_eight_decimals():
     sql = load_current_function()
 
-    assert "p_units <= 0 or p_units <> trunc(p_units)" in sql
+    # US14.1 (#217): up to 8 decimals, or an amount turned into units
+    assert "p_units <= 0 or p_units <> trunc(p_units, 8)" in sql
+    assert "if (p_units is null) = (p_amount is null) then" in sql
+    assert "v_order_units := coalesce(p_units, trunc(p_amount / v_price, 8))" in sql
+    assert "v_existing.requested_amount is distinct from p_amount" in sql
+
+
+def test_minimum_amount_except_selling_all_free_units():
+    sql = load_current_function()
+
+    assert "if v_net <= 0 or (v_amount < 1 and v_order_units < v_free) then" in sql
+    assert "errcode = 'p0009'" in sql
 
 
 def test_price_comes_from_the_price_engine():
@@ -77,7 +88,7 @@ def test_cannot_sell_more_units_than_held():
 
     # Since US6.6 the limit is the free units: those held minus pending sells
     assert "v_free := coalesce(v_held, 0) - v_pending_units" in sql
-    assert "if v_free < p_units then" in sql
+    assert "if v_free < v_order_units then" in sql
     assert "errcode = 'p0005'" in sql
 
 
@@ -106,8 +117,8 @@ def test_order_keeps_the_data_of_the_sale():
     assert "v_movement_id uuid := gen_random_uuid()" in sql
     assert "insert into public.orders" in sql
     assert (
-        "'venda', 'executada', p_units, v_price, v_amount, v_commission, v_net, "
-        "v_avg_price, now(), v_movement_id" in sql
+        "'venda', 'executada', v_order_units, p_amount, v_price, v_amount, v_commission, "
+        "v_net, v_avg_price, now(), v_movement_id" in sql
     )
 
 
@@ -121,7 +132,7 @@ def test_returns_order_id_and_price():
 def test_only_service_role_can_execute():
     sql = load_current_function()
 
-    # Since US6.6 it also takes the idempotency key
-    signature = "public.sell_asset(uuid, bigint, numeric, uuid)"
+    # Since US6.6 it also takes the idempotency key, and since US14.1 the amount
+    signature = "public.sell_asset(uuid, bigint, numeric, uuid, numeric)"
     assert f"revoke all on function {signature} from public, anon, authenticated" in sql
     assert f"grant execute on function {signature} to service_role" in sql
