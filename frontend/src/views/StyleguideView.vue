@@ -1,10 +1,17 @@
 <script setup>
 import { ref } from 'vue'
-import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog } from '../components/ui'
+import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog, UiTabs } from '../components/ui'
 import MarketFeed from '../components/MarketFeed.vue'
 
 const text = ref('')
 const dialogOpen = ref(false)
+const tab = ref('tots')
+const tabOptions = [
+  { value: 'tots', label: 'Tots' },
+  { value: 'accio', label: 'Accions' },
+  { value: 'etf', label: 'ETF' },
+  { value: 'cripto', label: 'Cripto' },
+]
 const fileName = ref('')
 const bad = ref('hola')
 const country = ref('')
@@ -30,7 +37,7 @@ const feedItems = [
 const groups = [
   { name: 'Marca', tokens: ['navy', 'navy-2', 'navy-3', 'green', 'green-dark', 'green-light', 'green-soft'] },
   { name: 'Text i superfícies', tokens: ['text', 'text-2', 'text-muted', 'bg', 'surface', 'surface-2', 'border'] },
-  { name: 'Estats', tokens: ['danger', 'success-text', 'info-text', 'warning-text'] },
+  { name: 'Estats', tokens: ['danger', 'danger-light', 'success-text', 'info-text', 'warning-text'] },
 ]
 </script>
 
@@ -406,6 +413,22 @@ const groups = [
           </div>
         </template>
       </MarketFeed>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        11
+      </p>
+      <h2>Pestanyes</h2>
+      <p class="sg__lead">
+        <code>UiTabs</code>: tria una opció d'una llista curta, com el tipus d'actiu o el rang d'un gràfic. Les fletxes,
+        Inici i Fi canvien de pestanya.
+      </p>
+      <UiTabs
+        v-model="tab"
+        :options="tabOptions"
+        label="Tipus d'actiu"
+      />
     </section>
   </div>
 </template>

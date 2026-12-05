@@ -1,15 +1,18 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { apiGet } from '../services/api'
 import { useLivePrices } from '../composables/useLivePrices'
 import MarketClosed from './MarketClosed.vue'
-import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiTabs } from './ui'
 import {
+  ALL_ASSET_TYPES,
   ASSETS_LOAD_ERROR,
+  ASSET_TYPE_TABS,
   NO_ASSETS_FOUND,
   SEARCH_DELAY_MS,
   assetTypeLabel,
   assetsSearchPath,
+  filterAssetsByType,
   dailyChangeTrend,
   formatDailyChange,
   formatPrice,
@@ -37,6 +40,12 @@ const canSell = (asset) => props.selectable && (props.holdings[asset.id] ?? 0) >
 // (US17.1) s'hi posa el ticker. Si el pare no el passa, el cercador el gestiona sol
 const query = defineModel('query', { type: String, default: '' })
 const assets = ref([])
+// Pestanya de tipus (US5.2). Filtra al frontend les files de la cerca, ja amb el preu en directe (US5.6), sense
+// tornar a demanar el catàleg
+const type = ref(ALL_ASSET_TYPES)
+const visibleAssets = computed(() => filterAssetsByType(rows.value, type.value))
+const resultsId = useId()
+const typeLabel = computed(() => ASSET_TYPE_TABS.find((tab) => tab.value === type.value).label)
 const loading = ref(false)
 const error = ref('')
 
@@ -120,132 +129,146 @@ watch(quotes, (next, previous) => {
       data-test="asset-search"
     />
 
-    <!-- Només els avisos s'anuncien: els preus canvien cada segon i el lector de pantalla no pararia -->
-    <div aria-live="polite">
-      <UiAlert
-        v-if="error"
-        variant="error"
-      >
-        {{ error }}
-      </UiAlert>
-
-      <p
-        v-else-if="!assets.length && loading"
-        class="assets__muted"
-      >
-        Carregant actius…
-      </p>
-
-      <p
-        v-else-if="!assets.length"
-        class="assets__muted"
-        data-test="no-results"
-      >
-        {{ NO_ASSETS_FOUND }}
-      </p>
-    </div>
+    <UiTabs
+      v-model="type"
+      :options="ASSET_TYPE_TABS"
+      label="Tipus d'actiu"
+      :controls="resultsId"
+      data-test="asset-type-tabs"
+    />
 
     <div
-      v-if="!error && assets.length"
-      class="assets__table"
-      :class="{ 'assets__table--selectable': selectable }"
+      :id="resultsId"
+      role="tabpanel"
+      :aria-label="typeLabel"
     >
-      <!-- Columnes fixes (decisió del PO, 25/11): Actiu, Tipus, Preu, Variació i, si pot operar, Accions -->
-      <div
-        class="assets__row assets__head eyebrow"
-        aria-hidden="true"
-      >
-        <span>Actiu</span>
-        <span>Tipus</span>
-        <span class="assets__num">Preu</span>
-        <span class="assets__num">Variació</span>
+      <!-- Només els avisos s'anuncien: els preus canvien cada segon i el lector de pantalla no pararia -->
+      <div aria-live="polite">
+        <UiAlert
+          v-if="error"
+          variant="error"
+        >
+          {{ error }}
+        </UiAlert>
+
+        <p
+          v-else-if="!visibleAssets.length && loading"
+          class="assets__muted"
+        >
+          Carregant actius…
+        </p>
+
+        <p
+          v-else-if="!visibleAssets.length"
+          class="assets__muted"
+          data-test="no-results"
+        >
+          {{ NO_ASSETS_FOUND }}
+        </p>
       </div>
 
-      <ul
-        class="assets__list"
-        :aria-busy="loading"
+      <div
+        v-if="!error && visibleAssets.length"
+        class="assets__table"
+        :class="{ 'assets__table--selectable': selectable }"
       >
-        <li
-          v-for="asset in rows"
-          :key="asset.ticker"
-          class="assets__row assets__item"
-          data-test="asset-result"
+        <!-- Columnes fixes (decisió del PO, 25/11): Actiu, Tipus, Preu, Variació i, si pot operar, Accions -->
+        <div
+          class="assets__row assets__head eyebrow"
+          aria-hidden="true"
         >
-          <div class="assets__info">
-            <p class="assets__name">
-              {{ asset.name }}
-            </p>
-            <p class="assets__ticker tabular">
-              {{ asset.ticker }}
-            </p>
-          </div>
-          <div class="assets__type">
-            <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
-          </div>
-          <!-- Preu en directe amb l'hora; amb el mercat tancat, la lluna i l'hora del tancament (US5.6) -->
-          <div
-            :key="ticks[asset.id] ? `${asset.ticker}-${ticks[asset.id].round}` : asset.ticker"
-            class="assets__quote assets__num tabular"
-            :class="ticks[asset.id] && `assets__quote--${ticks[asset.id].trend}`"
+          <span>Actiu</span>
+          <span>Tipus</span>
+          <span class="assets__num">Preu</span>
+          <span class="assets__num">Variació</span>
+        </div>
+
+        <ul
+          class="assets__list"
+          :aria-busy="loading"
+        >
+          <li
+            v-for="asset in visibleAssets"
+            :key="asset.ticker"
+            class="assets__row assets__item"
+            data-test="asset-result"
           >
+            <div class="assets__info">
+              <p class="assets__name">
+                {{ asset.name }}
+              </p>
+              <p class="assets__ticker tabular">
+                {{ asset.ticker }}
+              </p>
+            </div>
+            <div class="assets__type">
+              <UiBadge>{{ assetTypeLabel(asset.type) }}</UiBadge>
+            </div>
+            <!-- Preu en directe amb l'hora; amb el mercat tancat, la lluna i l'hora del tancament (US5.6) -->
+            <div
+              :key="ticks[asset.id] ? `${asset.ticker}-${ticks[asset.id].round}` : asset.ticker"
+              class="assets__quote assets__num tabular"
+              :class="ticks[asset.id] && `assets__quote--${ticks[asset.id].trend}`"
+            >
+              <p
+                class="assets__price"
+                data-test="asset-price"
+              >
+                <span
+                  v-if="ticks[asset.id]"
+                  class="assets__tick"
+                  aria-hidden="true"
+                >{{ ticks[asset.id].trend === 'up' ? '↑' : '↓' }}</span>
+                {{ formatPrice(asset.price) }}
+              </p>
+              <p
+                class="assets__time"
+                data-test="asset-time"
+              >
+                <MarketClosed
+                  v-if="asset.market_open === false"
+                  :price-at="asset.price_at"
+                />
+                <template v-else>
+                  {{ formatPriceTime(asset.price_at) }}
+                </template>
+              </p>
+            </div>
             <p
-              class="assets__price"
-              data-test="asset-price"
+              class="assets__change assets__num tabular"
+              :class="`assets__change--${dailyChangeTrend(asset.daily_change_pct)}`"
+              data-test="asset-change"
             >
-              <span
-                v-if="ticks[asset.id]"
-                class="assets__tick"
-                aria-hidden="true"
-              >{{ ticks[asset.id].trend === 'up' ? '↑' : '↓' }}</span>
-              {{ formatPrice(asset.price) }}
+              {{ formatDailyChange(asset.daily_change_pct) }}
             </p>
-            <p
-              class="assets__time"
-              data-test="asset-time"
+            <!-- Espai fix per a "Compra" i "Ven": si no es pot vendre, el de "Ven" queda buit i les columnes no es mouen -->
+            <div
+              v-if="selectable"
+              class="assets__actions"
             >
-              <MarketClosed
-                v-if="asset.market_open === false"
-                :price-at="asset.price_at"
-              />
-              <template v-else>
-                {{ formatPriceTime(asset.price_at) }}
-              </template>
-            </p>
-          </div>
-          <p
-            class="assets__change assets__num tabular"
-            :class="`assets__change--${dailyChangeTrend(asset.daily_change_pct)}`"
-            data-test="asset-change"
-          >
-            {{ formatDailyChange(asset.daily_change_pct) }}
-          </p>
-          <!-- Espai fix per a "Compra" i "Ven": si no es pot vendre, el de "Ven" queda buit i les columnes no es mouen -->
-          <div
-            v-if="selectable"
-            class="assets__actions"
-          >
-            <UiButton
-              variant="secondary"
-              size="sm"
-              :aria-label="`Comprar ${asset.name}`"
-              data-test="asset-select"
-              @click="emit('select', asset)"
-            >
-              Compra
-            </UiButton>
-            <UiButton
-              v-if="canSell(asset)"
-              variant="secondary"
-              size="sm"
-              :aria-label="`Vendre ${asset.name}`"
-              data-test="asset-sell"
-              @click="emit('sell', asset)"
-            >
-              Ven
-            </UiButton>
-          </div>
-        </li>
-      </ul>
+              <UiButton
+                variant="secondary"
+                size="sm"
+                :aria-label="`Comprar ${asset.name}`"
+                data-test="asset-select"
+                @click="emit('select', asset)"
+              >
+                Compra
+              </UiButton>
+              <UiButton
+                v-if="canSell(asset)"
+                variant="secondary"
+                size="sm"
+                :aria-label="`Vendre ${asset.name}`"
+                data-test="asset-sell"
+                @click="emit('sell', asset)"
+              >
+                Ven
+              </UiButton>
+            </div>
+          </li>
+        </ul>
+      </div>
     </div>
   </UiCard>
 </template>

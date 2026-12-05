@@ -9,6 +9,19 @@ vi.mock('../services/api', async (importOriginal) => ({
   apiGet: vi.fn(),
 }))
 
+// Preus en directe simulats: cada test hi posa el preu que vol, com si arribés del composable
+const live = vi.hoisted(() => ({ quotes: null, ids: null }))
+vi.mock('../composables/useLivePrices', async () => {
+  const { shallowRef } = await import('vue')
+  live.quotes = shallowRef({})
+  return {
+    useLivePrices: (ids) => {
+      live.ids = ids
+      return { quotes: live.quotes }
+    },
+  }
+})
+
 import { ApiError, apiGet } from '../services/api'
 import { PORTFOLIO_LOAD_ERROR } from '../stores/portfolio'
 import CarteraView from '../views/CarteraView.vue'
@@ -58,6 +71,7 @@ describe('CarteraView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     setActivePinia(createPinia())
+    live.quotes.value = {}
   })
 
   it('mostra les posicions ordenades per valor de mercat, amb el guany o la pèrdua', async () => {
@@ -87,9 +101,44 @@ describe('CarteraView', () => {
     expect(loss.classes()).toContain('positions__result--down')
   })
 
-  it('sense posicions convida a explorar actius', async () => {
+  it('mostra el resum amb el valor total, l\'import invertit i el guany o la pèrdua', async () => {
+    mockApi(VERIFIED, [apple, world])
+    const { wrapper } = await mountCartera()
+
+    // Valor 420,00 + 951,00; invertit 450,00 + 900,00; guany −30,00 + 51,00 = +21,00 (1,56 %)
+    expect(plain(wrapper.get('[data-test="summary-value"]').text())).toBe('1.371,00 €')
+    expect(plain(wrapper.get('[data-test="summary-invested"]').text())).toBe('1.350,00 €')
+    const result = wrapper.get('[data-test="summary-result"]')
+    expect(plain(result.text())).toBe('+21,00 € +1,56 %')
+    expect(result.classes()).toContain('summary__result--up')
+  })
+
+  it('un preu nou en directe actualitza la fila i el resum sense canviar l\'ordre', async () => {
+    mockApi(VERIFIED, [apple, world])
+    const { wrapper } = await mountCartera()
+    expect(live.ids()).toEqual([7, 12])
+
+    // AAPL passa de 140,00 € a 400,00 €: val 1200,00 €, més que IWDA, però segueix a la segona fila
+    live.quotes.value = { 7: { price: '400.00', market_open: true } }
+    await flushPromises()
+
+    const rows = wrapper.findAll('[data-test="position-row"]')
+    expect(rows[0].text()).toContain('IWDA')
+    expect(plain(rows[1].get('[data-test="position-price"]').text())).toContain('400,00 €')
+    expect(plain(rows[1].get('[data-test="position-value"]').text())).toBe('1.200,00 €')
+    expect(plain(rows[1].get('[data-test="position-result"]').text())).toContain('+750,00 €')
+
+    // Valor 1200,00 + 951,00; guany 750,00 + 51,00 = +801,00 (59,33 % de 1350,00)
+    expect(plain(wrapper.get('[data-test="summary-value"]').text())).toBe('2.151,00 €')
+    expect(plain(wrapper.get('[data-test="summary-invested"]').text())).toBe('1.350,00 €')
+    expect(plain(wrapper.get('[data-test="summary-result"]').text())).toBe('+801,00 € +59,33 %')
+  })
+
+  it('sense posicions convida a explorar actius i no mostra el resum', async () => {
     mockApi(VERIFIED, [])
     const { wrapper, router } = await mountCartera()
+
+    expect(wrapper.find('[data-test="portfolio-summary"]').exists()).toBe(false)
 
     const empty = wrapper.get('[data-test="positions-empty"]')
     expect(empty.text()).toContain('Encara no tens cap inversió.')

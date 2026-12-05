@@ -20,7 +20,7 @@ modificar-la.
 |---|---|---|
 | Colors, tipografia, espais, radis, ombres | `frontend/src/styles/tokens.css` | Variables CSS `--tub-*`; únic lloc amb valors hex |
 | Reset i estils globals | `frontend/src/styles/base.css` | Només consumeix tokens |
-| Components base | `frontend/src/components/ui/` | `UiButton`, `UiInput`, `UiSelect`, `UiFileInput`, `UiCheckbox`, `UiCard`, `UiAlert`, `UiBadge`, `UiLogo`, `UiRadioGroup`, `UiPage`, `UiDialog` |
+| Components base | `frontend/src/components/ui/` | `UiButton`, `UiInput`, `UiSelect`, `UiFileInput`, `UiCheckbox`, `UiCard`, `UiAlert`, `UiBadge`, `UiLogo`, `UiRadioGroup`, `UiPage`, `UiDialog`, `UiTabs` |
 | Mostra visual | `frontend/src/views/StyleguideView.vue` | Ruta `/ui` |
 
 ## Regles
@@ -33,7 +33,8 @@ modificar-la.
    de text venen dels tokens.
 4. Usa Inter, `.tabular`, `.eyebrow` i `.tub-on-dark` quan correspongui.
 5. Accions, links i focus usen `--tub-primary*`; pujades, èxit i gràfiques
-   usen `--tub-green*`; errors i baixades usen `--tub-danger*`.
+   usen `--tub-green*`; errors i baixades usen `--tub-danger*`. Sobre fons de
+   marca, pujades amb `--tub-green-light` i baixades amb `--tub-danger-light`.
 6. L'idioma de la UI és el català.
 7. Les vistes han de funcionar a 900 px i menys.
 8. Les pantalles amb la barra de navegació fan servir `UiPage` com a contenidor: no es
@@ -79,6 +80,10 @@ modificar-la.
   ...
   <template #footer><UiButton variant="secondary" @click="obert = false">Tanca</UiButton></template>
 </UiDialog>
+
+<!-- Pestanyes subratllades: role="tablist", fletxes, Inici i Fi. controls = id del panell que canvia -->
+<UiTabs v-model="tipus" label="Tipus d'actiu" controls="resultats"
+        :options="[{ value: 'tots', label: 'Tots' }, { value: 'etf', label: 'ETF' }]" />
 
 <!-- Cinta de targetes (components/MarketFeed.vue, no és un Ui*): el contingut va al slot "item".
      Es desplaça de manera contínua (seconds-per-card); s'atura amb el ratolí, el focus del teclat o "Atura";
