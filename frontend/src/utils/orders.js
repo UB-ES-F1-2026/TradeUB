@@ -1,5 +1,6 @@
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
+import { formatUnits } from './units'
 
 // Detall d'una compra o venda (US6.5), tal com el retorna GET /orders/{id}. Tot surt de l'ordre desada: no es
 // recalcula res amb el preu actual de l'actiu
@@ -37,12 +38,6 @@ export const isOrderOutdated = (error) => isApiError(error) && error.status === 
 export const orderSideLabel = (side) => SIDE_LABELS[side] ?? side
 export const orderStatusLabel = (status) => STATUS_LABELS[status] ?? status
 export const orderStatusVariant = (status) => STATUS_VARIANTS[status] ?? 'neutral'
-
-// Les unitats arriben com a numeric(20, 8): "3.00000000" → "3". Només s'admeten enteres, però es mostren igualment
-// els decimals que hi hagi
-export function formatUnits(units) {
-  return new Intl.NumberFormat('ca-ES', { maximumFractionDigits: 8 }).format(Number(units))
-}
 
 // Preu d'execució: arriba amb fins a 6 decimals (numeric(18, 6)). Amb dos decimals, una cripto barata com DOGE (0,0812 €)
 // es veuria com 0,08 €; per això se'n mostren els que calguin, amb dos com a mínim
@@ -143,7 +138,9 @@ export function orderDetail(order) {
 
 // Resultat d'una compra o venda just després de confirmar-la amb el PIN (US6.3), a partir de la resposta de
 // POST /orders/buy o /orders/sell. `units` i `ticker` són els de l'ordre: el camp units de la resposta són les unitats
-// de la posició després de l'operació. Una ordre pendent (US6.6) porta el preu i els imports estimats
+// de la posició després de l'operació. Les de l'ordre arriben a order_units (US14.1) i són les que es mostren: en una
+// ordre per import, la targeta només en coneix l'estimació. Una ordre pendent (US6.6) porta el preu i els imports
+// estimats
 export const PENDING_ORDER_NOTE = "L'ordre s'executarà a l'obertura al preu d'aquell moment."
 
 export function orderResult(side, units, ticker, result) {
@@ -152,7 +149,7 @@ export function orderResult(side, units, ticker, result) {
   // La compra carrega el total (import + comissió) i la venda abona el net (import − comissió)
   const total = isSale ? result.net : result.total
   const label = orderSideLabel(side)
-  const quantity = `${formatUnits(units)} ${ticker}`
+  const quantity = `${formatUnits(result.order_units ?? units)} ${ticker}`
   return {
     title: executed ? `${label} executada` : 'Ordre pendent',
     executed,
