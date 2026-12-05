@@ -98,6 +98,18 @@ describe('ActiusView', () => {
       expect(html.indexOf('market-feed')).toBeLessThan(html.indexOf('asset-search-stub'))
     })
 
+    // US17.2: la variació va en gran a dalt de la targeta, amb el color de la tendència, com la il·lustració d'un titular
+    it('mostra la variació de cada avís a dalt de la targeta', async () => {
+      mockCatalog([NVIDIA, TESLA, APPLE_FLAT])
+      const wrapper = await mountActius()
+
+      const [up, down] = wrapper.findAll('[data-test="market-note-change"]')
+      expect(up.text().replace(/\s+/g, '')).toBe('↑+2,47%')
+      expect(up.classes()).toContain('note__panel--up')
+      expect(down.text().replace(/\s+/g, '')).toBe('↓−3,12%')
+      expect(down.classes()).toContain('note__panel--down')
+    })
+
     // C2: si cap actiu no es mou prou, la secció ho diu
     it('sense moviments mostra "No hi ha moviments destacats"', async () => {
       mockCatalog([APPLE_FLAT])
