@@ -14,7 +14,7 @@ const art = computed(() => newsIllustration(props.sector))
 </script>
 
 <template>
-  <div
+  <span
     class="news-art"
     :data-sector="art"
     data-test="news-illustration"
@@ -176,12 +176,14 @@ const art = computed(() => newsIllustration(props.sector))
         />
       </g>
     </svg>
-  </div>
+  </span>
 </template>
 
 <style scoped>
 /* Fons de marca i el dibuix a sobre, centrat. La proporció és fixa perquè totes les targetes facin la mateixa alçada */
+/* És un span perquè pot anar dins del botó d'una targeta, que només admet contingut en línia */
 .news-art {
+  display: block;
   aspect-ratio: 2 / 1;
   width: 100%;
   border-radius: var(--tub-radius-md);
