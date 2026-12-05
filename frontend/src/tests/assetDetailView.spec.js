@@ -69,7 +69,11 @@ async function mountDetail(ticker = 'AAPL', { from } = {}) {
   }
   await router.push(`/actius/${ticker}`)
   await router.isReady()
-  const wrapper = mount({ template: '<RouterView />' }, { global: { plugins: [router] } })
+  // Les targetes de compra i venda tenen els seus tests: aquí només importa quan s'obren i què reben
+  const wrapper = mount(
+    { template: '<RouterView />' },
+    { global: { plugins: [router], stubs: { BuyCard: true, SellCard: true } } },
+  )
   await flushPromises()
   return { wrapper, router }
 }
@@ -164,6 +168,62 @@ describe('AssetDetailView', () => {
 
       expect(apiGet).not.toHaveBeenCalledWith('/account/positions')
       expect(wrapper.find('[data-test="asset-position"]').exists()).toBe(false)
+    })
+  })
+
+  describe('operar (C4)', () => {
+    const positionCalls = () => apiGet.mock.calls.filter(([path]) => path === '/account/positions')
+
+    it('l\'usuari verificat amb unitats té "Compra" i "Ven"', async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+
+      expect(wrapper.get('[data-test="asset-buy"]').text()).toBe('Compra')
+      expect(wrapper.get('[data-test="asset-sell"]').text()).toBe('Ven')
+    })
+
+    it('sense unitats només té "Compra"', async () => {
+      mockAsset(APPLE, { user: VERIFIED })
+      const { wrapper } = await mountDetail()
+
+      expect(wrapper.find('[data-test="asset-buy"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(false)
+    })
+
+    it('un usuari no verificat veu la fitxa sense botons per operar', async () => {
+      mockAsset(APPLE, { positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+
+      expect(wrapper.find('[data-test="asset-header"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="asset-buy"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="asset-sell"]').exists()).toBe(false)
+    })
+
+    it('"Compra" i "Ven" obren la seva targeta, una sola alhora, amb l\'actiu i el preu en directe', async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+      live.quotes.value = { 7: { price: '213.10' } }
+
+      await wrapper.get('[data-test="asset-buy"]').trigger('click')
+      const buy = wrapper.findComponent({ name: 'BuyCard' })
+      expect(buy.props('asset')).toMatchObject({ id: 7, ticker: 'AAPL', price: '213.10' })
+
+      await wrapper.get('[data-test="asset-sell"]').trigger('click')
+      expect(wrapper.findComponent({ name: 'BuyCard' }).exists()).toBe(false)
+      expect(wrapper.findComponent({ name: 'SellCard' }).props('asset')).toMatchObject({ id: 7 })
+    })
+
+    it('en tancar la targeta es tornen a llegir les posicions', async () => {
+      mockAsset(APPLE, { user: VERIFIED, positions: [APPLE_POSITION] })
+      const { wrapper } = await mountDetail()
+      await wrapper.get('[data-test="asset-buy"]').trigger('click')
+      const before = positionCalls().length
+
+      wrapper.findComponent({ name: 'BuyCard' }).vm.$emit('close')
+      await flushPromises()
+
+      expect(wrapper.findComponent({ name: 'BuyCard' }).exists()).toBe(false)
+      expect(positionCalls().length).toBe(before + 1)
     })
   })
 
