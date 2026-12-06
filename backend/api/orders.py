@@ -40,11 +40,46 @@ IDEMPOTENCY_KEY_ERROR = "Falta la clau d'idempotència de l'operació."
 IDEMPOTENCY_KEY_REUSED_ERROR = "Aquesta clau ja s'ha fet servir per a una altra operació."
 ORDER_NOT_CANCELLABLE_ERROR = "Aquesta ordre ja no es pot cancel·lar."
 CANCEL_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."
+ORDER_ASSETS_ERROR = "No s'han pogut recuperar els actius de les ordres"
 
 # Capçalera amb un UUID per operació (US6.6). El frontend el genera en confirmar
 # i el repeteix si torna a enviar la mateixa operació: així no es compra ni es
 # ven dues vegades.
 IDEMPOTENCY_HEADER = "Idempotency-Key"
+
+
+@router.get("/assets")
+def list_order_assets(
+    user=Depends(require_verified_user),
+    db: Client = Depends(get_user_client),
+):
+    """Retorna els actius de les ordres de l'usuari, sense repetir-los."""
+    try:
+        response = (
+            db.table("orders")
+            .select("asset_id, assets(id, ticker, name)")
+            .eq("user_id", user["sub"])
+            .execute()
+        )
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=ORDER_ASSETS_ERROR) from e
+
+    assets_by_id = {
+        row["assets"]["id"]: row["assets"]
+        for row in response.data
+        if row.get("assets")
+    }
+    return sorted(
+        (
+            {
+                "asset_id": asset["id"],
+                "ticker": asset["ticker"],
+                "name": asset["name"],
+            }
+            for asset in assets_by_id.values()
+        ),
+        key=lambda asset: asset["name"].casefold(),
+    )
 
 
 def require_idempotency_key(
