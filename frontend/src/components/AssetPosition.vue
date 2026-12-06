@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { UiCard } from './ui'
 import { formatCurrency } from '../utils/currency'
-import { formatUnits } from '../utils/orders'
+import { formatUnits } from '../utils/units'
 import {
   formatGainLoss,
   formatGainLossPct,

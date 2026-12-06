@@ -63,8 +63,9 @@ modificar-la.
 <UiBadge variant="neutral|success|danger|info|warning|on-dark">+4,82 %</UiBadge>
 <UiLogo to="/" size="sm|md|lg" :mark-only="bool" />
 
-<!-- Resposta tancada (una sola opció). Si va dins d'un <fieldset> amb <legend>, no cal label -->
-<UiRadioGroup v-model="resposta" name="pregunta-1" label="Nom accessible del grup"
+<!-- Resposta tancada (una sola opció). Si va dins d'un <fieldset> amb <legend>, no cal label.
+     variant="segmented": les opcions en una sola peça, per triar un mode curt com Import (€) / Unitats (US14.1) -->
+<UiRadioGroup v-model="resposta" name="pregunta-1" label="Nom accessible del grup" variant="default|segmented"
               :options="[{ id: 'a', label: 'Opció A' }, { id: 'b', label: 'Opció B' }]" />
 
 <!-- Contenidor de les pantalles amb barra: centrat, 1120 px com a màxim. El títol és el de la barra.

@@ -156,3 +156,25 @@ describe('movements store', () => {
     expect(store.filters.type).toBe('tots')
   })
 })
+
+// US6.7: en cancel·lar una ordre, la seva fila canvia d'estat sense tornar a carregar la pàgina
+describe("movements store: estat d'una ordre (US6.7)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  it("canvia l'estat només de les files de l'ordre, sense cridar el backend", () => {
+    const store = useMovementsStore()
+    const pending = { ...movement, type: 'compra', order_id: 'ordre-1', status: 'pendent' }
+    const other = { ...movement, type: 'compra', order_id: 'ordre-2', status: 'pendent' }
+    store.movements = [pending, other, movement]
+    store.page = 2
+
+    store.setOrderStatus('ordre-1', 'cancellada')
+
+    expect(store.movements.map((m) => m.status)).toEqual(['cancellada', 'pendent', undefined])
+    expect(store.page).toBe(2)
+    expect(apiGet).not.toHaveBeenCalled()
+  })
+})

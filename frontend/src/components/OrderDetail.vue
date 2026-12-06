@@ -10,7 +10,10 @@ import { ORDER_LOAD_ERROR, orderDetail } from '../utils/orders'
 const props = defineProps({
   orderId: { type: String, required: true },
 })
+// loaded: l'ordre tal com arriba del backend, perquè el pare en conegui l'estat (US6.7)
+const emit = defineEmits(['loaded'])
 
+const order = ref(null)
 const detail = ref(null)
 const loading = ref(false)
 const error = ref('')
@@ -29,13 +32,16 @@ let lastRequest = 0
 
 async function load(id) {
   const request = ++lastRequest
+  order.value = null
   detail.value = null
   error.value = ''
   loading.value = true
   try {
-    const order = await apiGet(`/orders/${encodeURIComponent(id)}`)
+    const data = await apiGet(`/orders/${encodeURIComponent(id)}`)
     if (request !== lastRequest) return
-    detail.value = orderDetail(order)
+    order.value = data
+    detail.value = orderDetail(data)
+    emit('loaded', data)
   } catch (e) {
     if (request !== lastRequest) return
     // 404 ("Operació no trobada") i 403 porten un missatge pensat per a l'usuari
@@ -46,6 +52,17 @@ async function load(id) {
 }
 
 watch(() => props.orderId, load, { immediate: true })
+
+// Per al diàleg de l'historial (US6.7): en cancel·lar l'ordre, el rebut passa a l'estat nou sense tornar-la a demanar;
+// si ja no era pendent, es torna a llegir
+function setStatus(status) {
+  if (!order.value) return
+  order.value = { ...order.value, status }
+  detail.value = orderDetail(order.value)
+  emit('loaded', order.value)
+}
+
+defineExpose({ reload: () => load(props.orderId), setStatus })
 onBeforeUnmount(() => {
   lastRequest += 1
 })

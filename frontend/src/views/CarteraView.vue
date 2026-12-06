@@ -18,6 +18,7 @@ import {
   marketValue,
   sortByMarketValue,
 } from '../utils/portfolio'
+import { formatUnits } from '../utils/units'
 
 // La Cartera només està disponible amb la identitat verificada i els termes acceptats (US2.4).
 // El backend també ho comprova a GET /account/positions
@@ -31,7 +32,10 @@ const checked = ref(false)
 onMounted(async () => {
   await verification.load()
   checked.value = true
-  if (verification.canOperate) portfolio.fetchPositions()
+  if (verification.canOperate) {
+    portfolio.fetchPositions()
+    portfolio.fetchRealized()
+  }
 })
 
 // Preus en directe (US8.1): cada preu nou substitueix el de GET /account/positions i recalcula files i resum. Amb el
@@ -49,6 +53,9 @@ const livePositions = computed(() => sorted.value.map(withLivePrice))
 // Fitxa de l'actiu (US10.1)
 const assetRoute = (ticker) => ({ name: 'actiu', params: { ticker } })
 const openAsset = (ticker) => router.push(assetRoute(ticker))
+
+// Guany o pèrdua realitzat (US8.8): només si l'usuari ja ha fet alguna venda
+const realized = computed(() => (portfolio.realized?.sales ? Number(portfolio.realized.realized_pnl) : null))
 
 const rows = computed(() =>
   livePositions.value.map((position) => {
@@ -102,24 +109,34 @@ const rows = computed(() =>
         Carregant les posicions…
       </p>
 
-      <UiCard
-        v-else-if="!portfolio.positions.length"
-        padding="lg"
-        class="empty"
-        data-test="positions-empty"
-      >
-        <p class="empty__text">
-          Encara no tens cap inversió.
-        </p>
-        <UiButton @click="router.push('/actius')">
-          Explora actius
-        </UiButton>
-      </UiCard>
+      <template v-else-if="!portfolio.positions.length">
+        <!-- Encara que no quedin posicions, el resultat de les vendes ja fetes es continua veient (US8.8) -->
+        <PortfolioSummary
+          v-if="realized !== null"
+          :positions="[]"
+          :realized="realized"
+        />
+        <UiCard
+          padding="lg"
+          class="empty"
+          data-test="positions-empty"
+        >
+          <p class="empty__text">
+            Encara no tens cap inversió.
+          </p>
+          <UiButton @click="router.push('/actius')">
+            Explora actius
+          </UiButton>
+        </UiCard>
+      </template>
 
       <template v-else>
         <!-- Resum als 2/3 esquerres; el terç dret és per a la distribució de US8.7, que substituirà el placeholder -->
         <div class="overview">
-          <PortfolioSummary :positions="livePositions" />
+          <PortfolioSummary
+            :positions="livePositions"
+            :realized="realized"
+          />
           <div
             class="overview__placeholder"
             aria-hidden="true"
@@ -191,7 +208,7 @@ const rows = computed(() =>
                   class="positions__num positions__units tabular"
                   data-test="position-units"
                 >
-                  <span class="positions__label">Unitats </span>{{ row.units }}
+                  <span class="positions__label">Unitats </span>{{ formatUnits(row.units) }}
                 </td>
                 <td
                   class="positions__num positions__avg tabular"

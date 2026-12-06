@@ -29,6 +29,7 @@ ORDER_ROW = {
     "amount": 637.2,
     "commission": 1,
     "total": 638.2,
+    "avg_price_at_execution": None,
     "created_at": "2026-11-25T10:00:00+00:00",
     "executed_at": "2026-11-25T10:00:00+00:00",
     "assets": {"id": 7, "name": "Apple", "ticker": "AAPL"},
@@ -112,11 +113,12 @@ def test_returns_saved_order_detail(client, make_token, fake_orders):
         "side": "compra",
         "status": "executada",
         "asset": {"id": 7, "name": "Apple", "ticker": "AAPL"},
-        "units": 3,
+        "units": "3",
         "price": 212.4,
         "amount": 637.2,
         "commission": 1,
         "total": 638.2,
+        "realized_pnl": None,
         "created_at": "2026-11-25T10:00:00+00:00",
         "executed_at": "2026-11-25T10:00:00+00:00",
         "balance_after": 9361.8,
@@ -174,6 +176,37 @@ def test_postgrest_error_returns_500(client, make_token, fake_orders):
     assert response.json()["detail"] == ORDER_ERROR
 
 
+def test_sale_detail_returns_realized_pnl(client, make_token, fake_orders):
+    sale = {
+        **ORDER_ROW,
+        "side": "venda",
+        "total": "121.00",
+        "units": "1",
+        "avg_price_at_execution": "100.004",
+    }
+    fake_orders(rows=[sale])
+
+    response = get(client, make_token)
+
+    assert response.status_code == 200
+    assert response.json()["realized_pnl"] == "21.00"
+
+
+def test_pending_sale_detail_has_no_realized_pnl(client, make_token, fake_orders):
+    pending_sale = {
+        **ORDER_ROW,
+        "side": "venda",
+        "status": "pendent",
+        "avg_price_at_execution": "100.004",
+    }
+    fake_orders(rows=[pending_sale])
+
+    response = get(client, make_token)
+
+    assert response.status_code == 200
+    assert response.json()["realized_pnl"] is None
+
+
 def test_pending_order_has_estimates_and_no_execution(client, make_token, fake_orders):
     """Una ordre pendent (US6.6) no té preu, imports, execució ni saldo, i porta
     els estimats del moment de crear-la."""
@@ -219,3 +252,10 @@ def test_rejected_order_has_the_reason(client, make_token, fake_orders):
 
     assert body["status"] == "rebutjada"
     assert body["rejection_reason"] == reason
+
+
+def test_fractional_units_are_exact_text(client, make_token, fake_orders):
+    """Les unitats arriben com a text sense zeros sobrants (US14.1)."""
+    fake_orders(rows=[{**ORDER_ROW, "units": 0.00000001}])
+
+    assert get(client, make_token).json()["units"] == "0.00000001"

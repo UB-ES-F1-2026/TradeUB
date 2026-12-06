@@ -1,5 +1,7 @@
 import { formatCurrency } from './currency'
 import { formatMovementDate, formatMovementTime, formatSignedAmount } from './movements'
+import { formatGainLoss, gainLossTrend } from './portfolio'
+import { formatUnits } from './units'
 
 // Detall d'una compra o venda (US6.5), tal com el retorna GET /orders/{id}. Tot surt de l'ordre desada: no es
 // recalcula res amb el preu actual de l'actiu
@@ -12,21 +14,31 @@ export const MARKET_CLOSED_NOTICE = "El mercat està tancat. L'ordre s'executar�
 const SIDE_LABELS = { compra: 'Compra', venda: 'Venda' }
 
 // Estats d'una ordre (US6.6): amb el mercat tancat queda pendent i, a l'obertura, s'executa o es rebutja per falta de
-// saldo. US6.7 hi afegeix "cancel·lada"
-export const ORDER_STATUS = { executed: 'executada', pending: 'pendent', rejected: 'rebutjada' }
-const STATUS_LABELS = { executada: 'Executada', pendent: 'Pendent', rebutjada: 'Rebutjada' }
+// saldo. Mentre és pendent, l'usuari la pot cancel·lar (US6.7). El valor de la base de dades no porta punt volat
+export const ORDER_STATUS = { executed: 'executada', pending: 'pendent', rejected: 'rebutjada', cancelled: 'cancellada' }
+const STATUS_LABELS = { executada: 'Executada', pendent: 'Pendent', rebutjada: 'Rebutjada', cancellada: 'Cancel·lada' }
 // Variant de UiBadge de cada estat
-const STATUS_VARIANTS = { executada: 'success', pendent: 'warning', rebutjada: 'danger' }
+const STATUS_VARIANTS = { executada: 'success', pendent: 'warning', rebutjada: 'danger', cancellada: 'neutral' }
+
+// Cancel·lació d'una ordre pendent (US6.7). Els errors del backend (404, 409 "Aquesta ordre ja no es pot cancel·lar.",
+// 403 i 500) ja porten un missatge per a l'usuari; aquest és per quan no s'hi arriba (per exemple, sense xarxa)
+export const CANCEL_ORDER_LABEL = "Cancel·la l'ordre"
+export const CANCEL_ORDER_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."
+
+export const isCancellable = (status) => status === ORDER_STATUS.pending
+
+// Un ApiError porta el codi HTTP a status. Es comprova pel nom per no dependre de services/api, que carrega Supabase
+const isApiError = (error) => error?.name === 'ApiError' && Number.isInteger(error.status)
+
+export const cancelOrderErrorMessage = (error) =>
+  isApiError(error) && error.status !== 401 ? error.message : CANCEL_ORDER_ERROR
+
+// 409: l'ordre ja no és pendent (s'ha executat a l'obertura o ja s'havia cancel·lat). Cal tornar a llegir-la
+export const isOrderOutdated = (error) => isApiError(error) && error.status === 409
 
 export const orderSideLabel = (side) => SIDE_LABELS[side] ?? side
 export const orderStatusLabel = (status) => STATUS_LABELS[status] ?? status
 export const orderStatusVariant = (status) => STATUS_VARIANTS[status] ?? 'neutral'
-
-// Les unitats arriben com a numeric(20, 8): "3.00000000" → "3". Només s'admeten enteres, però es mostren igualment
-// els decimals que hi hagi
-export function formatUnits(units) {
-  return new Intl.NumberFormat('ca-ES', { maximumFractionDigits: 8 }).format(Number(units))
-}
 
 // Preu d'execució: arriba amb fins a 6 decimals (numeric(18, 6)). Amb dos decimals, una cripto barata com DOGE (0,0812 €)
 // es veuria com 0,08 €; per això se'n mostren els que calguin, amb dos com a mínim
@@ -103,6 +115,16 @@ export function orderDetail(order) {
           numeric: true,
           strong: true,
         },
+        // US8.8: guany o pèrdua de la venda respecte al preu mitjà, entre l'import net i el saldo com al mock
+        ...(isSale && order.realized_pnl != null
+          ? [{
+              key: 'realized-pnl',
+              label: 'Guany o pèrdua',
+              value: formatGainLoss(Number(order.realized_pnl)),
+              numeric: true,
+              trend: gainLossTrend(Number(order.realized_pnl)),
+            }]
+          : []),
         {
           key: 'balance',
           label: 'Saldo resultant',
@@ -127,7 +149,9 @@ export function orderDetail(order) {
 
 // Resultat d'una compra o venda just després de confirmar-la amb el PIN (US6.3), a partir de la resposta de
 // POST /orders/buy o /orders/sell. `units` i `ticker` són els de l'ordre: el camp units de la resposta són les unitats
-// de la posició després de l'operació. Una ordre pendent (US6.6) porta el preu i els imports estimats
+// de la posició després de l'operació. Les de l'ordre arriben a order_units (US14.1) i són les que es mostren: en una
+// ordre per import, la targeta només en coneix l'estimació. Una ordre pendent (US6.6) porta el preu i els imports
+// estimats
 export const PENDING_ORDER_NOTE = "L'ordre s'executarà a l'obertura al preu d'aquell moment."
 
 export function orderResult(side, units, ticker, result) {
@@ -136,7 +160,7 @@ export function orderResult(side, units, ticker, result) {
   // La compra carrega el total (import + comissió) i la venda abona el net (import − comissió)
   const total = isSale ? result.net : result.total
   const label = orderSideLabel(side)
-  const quantity = `${formatUnits(units)} ${ticker}`
+  const quantity = `${formatUnits(result.order_units ?? units)} ${ticker}`
   return {
     title: executed ? `${label} executada` : 'Ordre pendent',
     executed,

@@ -16,8 +16,9 @@ from core.cash_movements import (
     process_cash_movement,
 )
 from core.iban import mask_iban
-from core.orders import pending_reservations
+from core.orders import format_units, pending_reservations, units_text
 from core.profiles import IBAN_COLUMN, get_own_profile
+from core.realized_pnl import calculate_realized_pnl
 
 from .deps import (
     get_admin_client,
@@ -27,6 +28,36 @@ from .deps import (
 )
 
 router = APIRouter()
+
+REALIZED_PNL_ERROR = "No s'ha pogut recuperar el guany o la pèrdua realitzat"
+
+
+@router.get("/realized-pnl")
+def get_realized_pnl(
+    user=Depends(require_verified_user),
+    db: Client = Depends(get_user_client),
+):
+    """Retorna la suma dels resultats arrodonits de les vendes executades."""
+    try:
+        rows = (
+            db.table("orders")
+            .select("total, avg_price_at_execution, units")
+            .eq("user_id", user["sub"])
+            .eq("side", "venda")
+            .eq("status", "executada")
+            .execute()
+        ).data
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=REALIZED_PNL_ERROR) from e
+
+    total = Decimal("0.00")
+    for row in rows:
+        if row.get("avg_price_at_execution") is None:
+            continue
+        total += calculate_realized_pnl(
+            row["total"], row["avg_price_at_execution"], row["units"]
+        )
+    return {"realized_pnl": f"{total:.2f}", "sales": len(rows)}
 
 
 @router.get("/balance")
@@ -86,11 +117,12 @@ def list_positions(
 
     Returns:
         Llista de ``{"asset_id", "units", "available_units", "avg_price",
-        "name", "ticker", "type", "price"}``. ``units`` és un enter: les
-        posicions només admeten unitats enteres (#126). ``available_units`` són
-        les unitats lliures, sense les de les vendes pendents (US6.6).
-        ``avg_price`` i ``price`` són text, perquè els imports no passin per
-        float. Sense posicions, llista buida.
+        "name", "ticker", "type", "price"}``. Les unitats són text amb fins a 8
+        decimals i sense zeros sobrants ("3", "0.0125"), perquè un float JSON
+        no les arrodoneixi (US14.1). ``available_units`` són les unitats
+        lliures, sense les de les vendes pendents (US6.6). ``avg_price`` i
+        ``price`` també són text, perquè els imports no passin per float. Sense
+        posicions, llista buida.
 
     Raises:
         HTTPException: 403 si l'usuari no està verificat i 500 si no es poden
@@ -129,8 +161,8 @@ def list_positions(
         result.append(
             {
                 "asset_id": row["asset_id"],
-                "units": int(units),
-                "available_units": int(units - pending_units.get(row["asset_id"], 0)),
+                "units": units_text(units),
+                "available_units": units_text(units - pending_units.get(row["asset_id"], 0)),
                 "avg_price": str(Decimal(str(row["avg_price"]))),
                 "name": quote["name"],
                 "ticker": quote["ticker"],
@@ -292,11 +324,6 @@ MOVEMENTS_VIEW = "account_history"
 MOVEMENTS_COLUMNS = (
     "id, created_at, type, amount, balance_after, iban_masked, order_id, status, units, ticker"
 )
-
-
-def format_units(units) -> str:
-    """Unitats sense zeros sobrants i amb coma decimal ("3", "2,5")."""
-    return f"{Decimal(str(units)).normalize():f}".replace(".", ",")
 
 
 def movement_concept(row: dict) -> str:

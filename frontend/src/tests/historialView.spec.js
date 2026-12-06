@@ -7,9 +7,10 @@ vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
 vi.mock('../services/api', async (importOriginal) => ({
   ...(await importOriginal()),
   apiGet: vi.fn(),
+  apiPost: vi.fn(),
 }))
 
-import { apiGet } from '../services/api'
+import { apiGet, apiPost, ApiError } from '../services/api'
 import HistorialView from '../views/HistorialView.vue'
 
 const VERIFIED = { verificacio: { estat: 'verificat', termes_acceptats: true } }
@@ -357,4 +358,162 @@ describe("HistorialView: estat de les ordres (US6.6)", () => {
     expect(apiGet).toHaveBeenCalledWith('/orders/ordre-p')
   })
 })
+})
+
+// US6.7: cancel·lar una ordre pendent des de la seva fila i des del detall
+describe("HistorialView: cancel·lar una ordre pendent (US6.7)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  const pendingBuy = {
+    id: 'ordre-p',
+    created_at: '2026-11-27T22:30:00+00:00',
+    concept: 'Compra de 3 AAPL',
+    amount: '-638.20',
+    type: 'compra',
+    balance_after: null,
+    order_id: 'ordre-p',
+    status: 'pendent',
+  }
+  const executedBuy = {
+    ...pendingBuy, id: 'mov-e', order_id: 'ordre-e', status: 'executada', balance_after: '1000.00',
+  }
+  const rejectedBuy = { ...pendingBuy, id: 'ordre-r', order_id: 'ordre-r', status: 'rebutjada' }
+  const cancelledBuy = { ...pendingBuy, id: 'ordre-c', order_id: 'ordre-c', status: 'cancellada' }
+
+  // Resposta de les lectures que es fan després de cancel·lar
+  function mockReads(...pages) {
+    mockApi(VERIFIED, ...pages)
+    const listOrUser = apiGet.getMockImplementation()
+    apiGet.mockImplementation(async (path) => {
+      if (path === '/account/balance') return { balance: '1000.00', reserved: '0' }
+      if (path === '/account/positions') return []
+      return listOrUser(path)
+    })
+  }
+
+  const cancelButtons = (wrapper) => wrapper.findAll('[data-test="movement-cancel"]')
+
+  it('només les ordres pendents porten "Cancel·la l\'ordre", sota el concepte', async () => {
+    mockReads({ movements: [pendingBuy, executedBuy, rejectedBuy, cancelledBuy, deposit], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const buttons = cancelButtons(wrapper)
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].text()).toBe("Cancel·la l'ordre")
+    expect(buttons[0].element.closest('td').classList).toContain('movements__concept')
+    expect(buttons[0].attributes('aria-label')).toBe("Cancel·la l'ordre: Compra de 3 AAPL")
+  })
+
+  it('una ordre cancel·lada surt amb la insígnia neutra "Cancel·lada"', async () => {
+    mockReads({ movements: [cancelledBuy], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const status = wrapper.get('[data-test="movement-status"]')
+    expect(status.text()).toBe('Cancel·lada')
+    expect(status.get('.ui-badge').classes()).toContain('ui-badge--neutral')
+  })
+
+  it('en prémer-lo cancel·la sense PIN, la fila passa a "Cancel·lada" i es tornen a llegir saldo i posicions', async () => {
+    mockReads({ movements: [pendingBuy, executedBuy], has_more: false })
+    apiPost.mockResolvedValue({ order_id: 'ordre-p', status: 'cancellada' })
+    const wrapper = await mountHistorial()
+    const listCalls = movementCalls().length
+
+    await cancelButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(apiPost).toHaveBeenCalledWith('/orders/ordre-p/cancel', {})
+    expect(apiGet).toHaveBeenCalledWith('/account/balance')
+    expect(apiGet).toHaveBeenCalledWith('/account/positions')
+    expect(wrapper.find('[data-test="movements-group-pending"]').exists()).toBe(false)
+    const [cancelled] = wrapper.findAll('[data-test="movement-row"]')
+    expect(cancelled.get('[data-test="movement-status"]').text()).toBe('Cancel·lada')
+    expect(cancelButtons(wrapper)).toHaveLength(0)
+    // La llista no es torna a carregar: es conserven els filtres i la pàgina
+    expect(movementCalls()).toHaveLength(listCalls)
+  })
+
+  it('el clic i les tecles al botó no obren el detall de la fila', async () => {
+    mockReads({ movements: [pendingBuy], has_more: false })
+    apiPost.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountHistorial()
+
+    const button = cancelButtons(wrapper)[0]
+    await button.trigger('keydown', { key: 'Enter' })
+    await button.trigger('keydown', { key: ' ' })
+    await button.trigger('click')
+    await flushPromises()
+
+    expect(apiGet).not.toHaveBeenCalledWith('/orders/ordre-p')
+    expect(wrapper.find('dialog[open]').exists()).toBe(false)
+  })
+
+  it('mentre es cancel·la, el botó queda desactivat', async () => {
+    mockReads({ movements: [pendingBuy], has_more: false })
+    apiPost.mockReturnValue(new Promise(() => {}))
+    const wrapper = await mountHistorial()
+
+    await cancelButtons(wrapper)[0].trigger('click')
+
+    expect(cancelButtons(wrapper)[0].attributes('disabled')).toBeDefined()
+    await cancelButtons(wrapper)[0].trigger('click')
+    expect(apiPost).toHaveBeenCalledTimes(1)
+  })
+
+  it("si falla mostra l'error del backend i la fila continua pendent", async () => {
+    mockReads({ movements: [pendingBuy], has_more: false })
+    apiPost.mockRejectedValue(new ApiError(500, "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."))
+    const wrapper = await mountHistorial()
+
+    await cancelButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="cancel-error"]').text())
+      .toBe("No s'ha pogut cancel·lar l'ordre. Torna-ho a provar.")
+    expect(wrapper.get('[data-test="movement-status"]').text()).toBe('Pendent')
+    expect(apiGet).not.toHaveBeenCalledWith('/account/balance')
+  })
+
+  it("si l'ordre ja no era pendent (409) mostra l'error i torna a llegir la llista", async () => {
+    mockReads(
+      { movements: [pendingBuy], has_more: false },
+      { movements: [{ ...pendingBuy, status: 'executada', balance_after: '361.80' }], has_more: false },
+    )
+    apiPost.mockRejectedValue(new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.'))
+    const wrapper = await mountHistorial()
+
+    await cancelButtons(wrapper)[0].trigger('click')
+    await flushPromises()
+
+    expect(wrapper.get('[data-test="cancel-error"]').text()).toBe('Aquesta ordre ja no es pot cancel·lar.')
+    expect(movementCalls()).toHaveLength(2)
+    expect(wrapper.get('[data-test="movement-status"]').text()).toBe('Executada')
+  })
+
+  it('cancel·lar des del detall també canvia la fila', async () => {
+    mockReads({ movements: [pendingBuy], has_more: false })
+    const listOrUser = apiGet.getMockImplementation()
+    apiGet.mockImplementation(async (path) =>
+      path === '/orders/ordre-p'
+        ? {
+            id: 'ordre-p', side: 'compra', status: 'pendent', asset: { id: 1, name: 'Apple Inc.', ticker: 'AAPL' },
+            units: '3', created_at: pendingBuy.created_at, estimated_price: '212.40', estimated_total: '638.20',
+          }
+        : listOrUser(path)
+    )
+    apiPost.mockResolvedValue({ order_id: 'ordre-p', status: 'cancellada' })
+    const wrapper = await mountHistorial()
+
+    await wrapper.get('[data-test="movement-row"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-test="order-cancel"]').trigger('click')
+    await flushPromises()
+
+    expect(apiPost).toHaveBeenCalledWith('/orders/ordre-p/cancel', {})
+    expect(wrapper.get('[data-test="movement-status"]').text()).toBe('Cancel·lada')
+    expect(cancelButtons(wrapper)).toHaveLength(0)
+  })
 })

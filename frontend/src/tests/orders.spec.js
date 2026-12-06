@@ -1,7 +1,15 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+// ApiError és a services/api, que carrega el client de Supabase: a la CI no hi ha .env
+vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
+
+import { ApiError } from '../services/api'
 import {
+  CANCEL_ORDER_ERROR,
+  cancelOrderErrorMessage,
   formatOrderPrice,
-  formatUnits,
+  isCancellable,
+  isOrderOutdated,
   orderDetail,
   orderResult,
   orderSideLabel,
@@ -36,11 +44,6 @@ describe('utils/orders', () => {
     expect(orderSideLabel('compra')).toBe('Compra')
     expect(orderSideLabel('venda')).toBe('Venda')
     expect(orderStatusLabel('executada')).toBe('Executada')
-  })
-
-  it('mostra les unitats sense els zeros de numeric', () => {
-    expect(formatUnits('3.00000000')).toBe('3')
-    expect(formatUnits('1200')).toBe('1.200')
   })
 
   it('mostra el preu amb dos decimals com a mínim i els que calguin fins a sis', () => {
@@ -161,6 +164,35 @@ describe('utils/orders', () => {
   })
 })
 
+// US6.7: cancel·lar una ordre pendent
+describe('utils/orders: cancel·lació (US6.7)', () => {
+  it("tradueix l'estat cancel·lada amb punt volat i la insígnia neutra", () => {
+    expect(orderStatusLabel('cancellada')).toBe('Cancel·lada')
+    expect(orderStatusVariant('cancellada')).toBe('neutral')
+  })
+
+  it('només es pot cancel·lar una ordre pendent', () => {
+    expect(isCancellable('pendent')).toBe(true)
+    for (const status of ['executada', 'rebutjada', 'cancellada', null]) {
+      expect(isCancellable(status)).toBe(false)
+    }
+  })
+
+  it("mostra el missatge del backend i, si no n'hi ha, un de general", () => {
+    expect(cancelOrderErrorMessage(new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.')))
+      .toBe('Aquesta ordre ja no es pot cancel·lar.')
+    expect(cancelOrderErrorMessage(new ApiError(404, 'Operació no trobada'))).toBe('Operació no trobada')
+    expect(cancelOrderErrorMessage(new TypeError('Failed to fetch'))).toBe(CANCEL_ORDER_ERROR)
+    expect(cancelOrderErrorMessage(new ApiError(401, 'Cal iniciar sessió'))).toBe(CANCEL_ORDER_ERROR)
+  })
+
+  it("un 409 vol dir que l'ordre ja no és pendent", () => {
+    expect(isOrderOutdated(new ApiError(409, 'Aquesta ordre ja no es pot cancel·lar.'))).toBe(true)
+    expect(isOrderOutdated(new ApiError(500, 'Error'))).toBe(false)
+    expect(isOrderOutdated(new Error('x'))).toBe(false)
+  })
+})
+
 // Resultat en confirmar una compra o venda (US6.3), a partir de la resposta de POST /orders/buy o /orders/sell
 describe('orderResult', () => {
   const rows = (result) => Object.fromEntries(result.groups[0].rows.map((row) => [row.key, plain(`${row.label}: ${row.value}`)]))
@@ -191,6 +223,16 @@ describe('orderResult', () => {
     expect(plain(result.headline)).toBe('+180.499,90 €')
     expect(rows(result).commission).toBe('Comissió: −1,00 €')
     expect(rows(result).total).toBe('Import net abonat: 180.499,90 €')
+  })
+
+  it('una compra per import mostra les unitats que retorna el backend (order_units), no les estimades (#218)', () => {
+    const result = orderResult('compra', '0.23489617', 'AAPL', {
+      status: 'executada', price: '212.900000', order_units: '0.23485204', units: '1.23485204', cost: '50.00',
+      commission: '0.50', total: '50.50',
+    })
+
+    expect(result.concept).toBe('Compra de 0,23485204 AAPL')
+    expect(rows(result).units).toBe('Unitats: 0,23485204 AAPL')
   })
 
   it("una ordre pendent mostra l'import aproximat, el preu i el total estimats", () => {
