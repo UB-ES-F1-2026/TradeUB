@@ -18,8 +18,16 @@ function formatPercent(pct) {
   }).format(Math.abs(pct) / 100)
 }
 
+// change: la variació amb signe ("+2,81 %"), que la targeta mostra en gran a dalt (US17.2)
 function note(asset, pct, text) {
-  return { id: asset.id, ticker: asset.ticker, name: asset.name, text, trend: dailyChangeTrend(pct) }
+  return {
+    id: asset.id,
+    ticker: asset.ticker,
+    name: asset.name,
+    text,
+    trend: dailyChangeTrend(pct),
+    change: formatDailyChange(pct),
+  }
 }
 
 // Avisos per a la llista d'actius, en aquest ordre:

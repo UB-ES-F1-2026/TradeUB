@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from supabase import Client, PostgrestAPIError
 
-from .deps import get_admin_client
+from .deps import get_admin_client, get_user_client
 
 router = APIRouter()
 
@@ -70,6 +70,64 @@ def search_assets(
         ) from e
 
     return result.data
+
+
+# Titulars simulats de l'actualitat del mercat (US17.2), de la taula asset_news
+# (supabase/migrations/20261202130000_asset_news.sql), amb l'actiu relacionat en
+# un embed per la FK asset_id
+NEWS_COLUMNS = "id, title, sector, image_key, days_ago, assets(id, ticker, name)"
+NEWS_ERROR = "No s'han pogut recuperar les notícies"
+
+
+# Ha d'anar abans de la fitxa, /{ticker} (US10.1): FastAPI prova les rutes en
+# l'ordre en què es declaren, i "news" es llegiria com un ticker (404)
+@router.get("/news")
+def list_news(db: Client = Depends(get_user_client)):
+    """Titulars simulats de l'actualitat del mercat (US17.2, US17.3).
+
+    Per a qualsevol usuari amb sessió: el client de l'usuari ja exigeix un
+    token validat, i el RLS d'``asset_news`` només deixa llegir els titulars als
+    usuaris autenticats. Una sola consulta, del més recent al més antic.
+
+    La data és avui − ``days_ago``, perquè els titulars no envelleixin. Avui és
+    el dia UTC del servidor, com als filtres de l'historial: entre les 00:00 i
+    la 01:00 o les 02:00 de Madrid, un titular surt amb la data del dia
+    anterior. Per a uns titulars simulats és acceptable, i així no cal
+    ``zoneinfo``, que a Windows demana el paquet ``tzdata``.
+
+    Returns:
+        Llista de ``{"id", "title", "sector", "image_key", "date", "asset"}``,
+        amb ``date`` com a ``AAAA-MM-DD`` i ``asset`` com a ``{"id",
+        "ticker", "name"}``.
+
+    Raises:
+        HTTPException: 401 sense sessió i 500 si no es poden llegir els
+            titulars.
+    """
+    try:
+        result = (
+            db.table("asset_news")
+            .select(NEWS_COLUMNS)
+            .order("days_ago")
+            # Desempat perquè l'ordre sigui sempre el mateix
+            .order("id")
+            .execute()
+        )
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=NEWS_ERROR) from e
+
+    today = datetime.now(UTC).date()
+    return [
+        {
+            "id": row["id"],
+            "title": row["title"],
+            "sector": row["sector"],
+            "image_key": row["image_key"],
+            "date": (today - timedelta(days=row["days_ago"])).isoformat(),
+            "asset": row["assets"],
+        }
+        for row in result.data
+    ]
 
 
 @router.get("/{ticker}")

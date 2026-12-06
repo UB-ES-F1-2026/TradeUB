@@ -98,6 +98,18 @@ describe('ActiusView', () => {
       expect(html.indexOf('market-feed')).toBeLessThan(html.indexOf('asset-search-stub'))
     })
 
+    // US17.2: la variació va en gran a dalt de la targeta, amb el color de la tendència, com la il·lustració d'un titular
+    it('mostra la variació de cada avís a dalt de la targeta', async () => {
+      mockCatalog([NVIDIA, TESLA, APPLE_FLAT])
+      const wrapper = await mountActius()
+
+      const [up, down] = wrapper.findAll('[data-test="market-note-change"]')
+      expect(up.text().replace(/\s+/g, '')).toBe('↑+2,47%')
+      expect(up.classes()).toContain('note__panel--up')
+      expect(down.text().replace(/\s+/g, '')).toBe('↓−3,12%')
+      expect(down.classes()).toContain('note__panel--down')
+    })
+
     // C2: si cap actiu no es mou prou, la secció ho diu
     it('sense moviments mostra "No hi ha moviments destacats"', async () => {
       mockCatalog([APPLE_FLAT])
@@ -138,6 +150,88 @@ describe('ActiusView', () => {
       await flushPromises()
 
       expect(router.currentRoute.value.fullPath).toBe('/actius/TSLA')
+    })
+  })
+
+  describe('titulars simulats (US17.2)', () => {
+    const NVIDIA = { id: 5, name: 'NVIDIA', ticker: 'NVDA', type: 'accio', daily_change_pct: '2.47' }
+    const TESLA = { id: 6, name: 'Tesla', ticker: 'TSLA', type: 'accio', daily_change_pct: '-3.12' }
+    const HEADLINES = [
+      {
+        id: 1,
+        title: 'La demanda de dispositius intel·ligents marca el ritme del sector tecnològic',
+        sector: 'tecnologia',
+        image_key: 'tecnologia',
+        date: '2026-12-05',
+        asset: { id: 7, ticker: 'AAPL', name: 'Apple' },
+      },
+      {
+        id: 26,
+        title: 'La regulació europea dels criptoactius entra en una nova fase',
+        sector: 'cripto',
+        image_key: 'cripto',
+        date: '2026-12-02',
+        asset: { id: 21, ticker: 'BTC', name: 'Bitcoin' },
+      },
+    ]
+
+    // GET /assets i GET /assets/news; news pot ser una llista o un error
+    function mockFeed(news) {
+      apiGet.mockImplementation(async (path) => {
+        if (path === '/assets') return [NVIDIA, TESLA]
+        if (path === '/assets/news') {
+          if (news instanceof Error) throw news
+          return news
+        }
+        return { verificacio: { estat: 'pendent', termes_acceptats: false } }
+      })
+    }
+
+    // Les targetes de la primera còpia de la cinta (la segona és només per fer la volta)
+    const cards = (wrapper) =>
+      wrapper.findAll('[data-test="market-note"], [data-test="market-news"]').map((card) => card.attributes('data-test'))
+
+    // C1: avís, titular, avís, titular
+    it('alterna els avisos de preu amb els titulars', async () => {
+      mockFeed(HEADLINES)
+      const wrapper = await mountActius()
+
+      expect(apiGet).toHaveBeenCalledWith('/assets/news')
+      expect(cards(wrapper).slice(0, 4)).toEqual(['market-note', 'market-news', 'market-note', 'market-news'])
+      expect(wrapper.get('[data-test="market-news"]').text()).toContain('Notícia simulada')
+    })
+
+    // C1: si l'endpoint falla, només surten els avisos
+    it('si els titulars no es poden carregar, només mostra els avisos', async () => {
+      mockFeed(new Error('xarxa'))
+      const wrapper = await mountActius()
+
+      expect(wrapper.find('[data-test="market-feed"]').exists()).toBe(true)
+      expect(wrapper.findAll('[data-test="market-news"]')).toHaveLength(0)
+      expect(wrapper.findAll('[data-test="market-note"]').length).toBeGreaterThan(0)
+    })
+
+    // C4: en prémer un titular s'obre la fitxa de l'actiu relacionat
+    it("en prémer un titular obre la fitxa de l'actiu", async () => {
+      mockFeed(HEADLINES)
+      const wrapper = await mountActius()
+
+      await wrapper.findAll('[data-test="market-news"]')[1].trigger('click')
+      await flushPromises()
+
+      expect(router.currentRoute.value.fullPath).toBe('/actius/BTC')
+    })
+
+    // Els titulars no canvien durant el dia: a cada volta només es tornen a calcular els avisos
+    it('demana els titulars una sola vegada, encara que la cinta faci voltes', async () => {
+      mockFeed(HEADLINES)
+      const wrapper = await mountActius()
+
+      wrapper.findComponent({ name: 'MarketFeed' }).vm.$emit('loop')
+      await flushPromises()
+
+      expect(apiGet.mock.calls.filter(([path]) => path === '/assets/news')).toHaveLength(1)
+      expect(apiGet.mock.calls.filter(([path]) => path === '/assets')).toHaveLength(2)
     })
   })
 })

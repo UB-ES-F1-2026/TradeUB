@@ -1,10 +1,12 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AssetSearch from '../components/AssetSearch.vue'
 import MarketFeed from '../components/MarketFeed.vue'
+import NewsCard from '../components/NewsCard.vue'
 import { UiBadge, UiPage } from '../components/ui'
 import { apiGet } from '../services/api'
+import { feedItems } from '../utils/marketFeed'
 import { NO_NOTES, marketNotes } from '../utils/marketNotes'
 
 // Actius té l'actualitat del mercat (US17.1) i el cercador (US5.1), que surt a tots els usuaris registrats. Cada
@@ -26,12 +28,31 @@ async function loadNotes() {
   }
 }
 
-// En prémer un avís s'obre la fitxa de l'actiu (US10.1, C7)
+// Titulars simulats (US17.2). Es demanen una sola vegada: són els mateixos tot el dia, i no cal tornar-los a demanar
+// a cada volta com els avisos. Si no es poden llegir, la cinta només porta els avisos (C1)
+const headlines = ref([])
+
+async function loadHeadlines() {
+  try {
+    const data = await apiGet('/assets/news')
+    headlines.value = Array.isArray(data) ? data : []
+  } catch {
+    // Sense titulars, la cinta segueix amb els avisos
+  }
+}
+
+// Avís, titular, avís… (C1). La cinta surt quan hi ha els avisos, com fins ara
+const items = computed(() => notes.value && feedItems(notes.value, headlines.value))
+
+// En prémer un avís o un titular s'obre la fitxa de l'actiu (US10.1 C7, US17.2 C4)
 function showAsset(ticker) {
   router.push({ name: 'actiu', params: { ticker } })
 }
 
-onMounted(loadNotes)
+onMounted(() => {
+  loadNotes()
+  loadHeadlines()
+})
 </script>
 
 <template>
@@ -44,29 +65,44 @@ onMounted(loadNotes)
     </template>
 
     <MarketFeed
-      v-if="notes"
-      :items="notes"
+      v-if="items"
+      :items="items"
       label="Actualitat del mercat"
       data-test="market-feed"
       @loop="loadNotes"
     >
       <template #item="{ item }">
         <button
+          v-if="item.kind === 'news'"
+          type="button"
+          class="note"
+          data-test="market-news"
+          @click="showAsset(item.ticker)"
+        >
+          <NewsCard :news="item" />
+        </button>
+        <button
+          v-else
           type="button"
           class="note"
           data-test="market-note"
           @click="showAsset(item.ticker)"
         >
+          <!-- La variació en gran, a dalt i amb la mateixa proporció que la il·lustració d'un titular: així les dues
+               targetes tenen la mateixa estructura i l'avís omple la seva alçada. El text ja la diu: el lector de
+               pantalla no la llegeix dues vegades -->
+          <span
+            class="note__panel"
+            :class="`note__panel--${item.trend}`"
+            data-test="market-note-change"
+            aria-hidden="true"
+          >
+            <span>{{ item.trend === 'up' ? '↑' : '↓' }}</span>
+            <span class="tabular">{{ item.change }}</span>
+          </span>
           <UiBadge :variant="item.trend === 'up' ? 'success' : 'danger'">
             {{ item.ticker }}
           </UiBadge>
-          <span
-            class="note__icon"
-            :class="`note__icon--${item.trend}`"
-            aria-hidden="true"
-          >
-            {{ item.trend === 'up' ? '↑' : '↓' }}
-          </span>
           <strong class="note__text">{{ item.text }}</strong>
           <span class="note__meta">Avís de preu · {{ item.name }}</span>
         </button>
@@ -81,7 +117,7 @@ onMounted(loadNotes)
 </template>
 
 <style scoped>
-/* Tota la targeta de l'avís és un botó */
+/* Tota la targeta de l'avís o del titular és un botó */
 .note {
   display: grid;
   /* El contingut a dalt: les targetes fan totes la mateixa alçada, encara que el text ocupi més o menys línies */
@@ -104,19 +140,22 @@ onMounted(loadNotes)
   outline-offset: -2px;
   border-radius: var(--tub-radius-sm);
 }
-.note__icon {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--tub-radius-pill);
+.note__panel {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--tub-space-2);
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-radius: var(--tub-radius-md);
+  font-size: var(--tub-text-2xl);
   font-weight: 700;
 }
-.note__icon--up {
+.note__panel--up {
   background: var(--tub-green-soft);
   color: var(--tub-green-dark);
 }
-.note__icon--down {
+.note__panel--down {
   background: var(--tub-danger-bg);
   color: var(--tub-danger-text);
 }
