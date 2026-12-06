@@ -8,6 +8,11 @@ export const MOVEMENTS_PAGE_SIZE = 20;
 export const DATE_RANGE_ERROR = "La data d'inici no pot ser posterior a la data de fi.";
 const LOAD_ERROR = "No s'ha pogut carregar l'historial. Torna-ho a provar.";
 
+// Valor per defecte dels filtres: sense dates i "Tots" a la resta
+const defaultFilters = () => ({
+    from: '', to: '', type: ALL_MOVEMENT_TYPES, asset: ALL_MOVEMENT_TYPES, status: ALL_MOVEMENT_TYPES,
+});
+
 // Historial de moviments d'efectiu (US3.5): filtres, pàgina actual i files de GET /account/movements.
 // El backend ordena del més nou al més antic i diu amb has_more si hi ha pàgina següent
 export const useMovementsStore = defineStore('movements', () => {
@@ -16,8 +21,11 @@ export const useMovementsStore = defineStore('movements', () => {
     const movements = ref([]);
     const hasMore = ref(false);
     const page = ref(1);
-    // Les dates són "AAAA-MM-DD" (el valor d'un input type="date"), el format que espera el backend
-    const filters = reactive({ from: '', to: '', type: ALL_MOVEMENT_TYPES });
+    // Les dates són "AAAA-MM-DD" (el valor d'un input type="date"), el format que espera el backend. L'actiu (l'id en
+    // text) i l'estat són de US7.2
+    const filters = reactive(defaultFilters());
+    // Actius del filtre "Actiu" (US7.2): els de les ordres de l'usuari, de GET /orders/assets
+    const assets = ref([]);
     const loading = ref(false);
     const error = ref('');
 
@@ -37,6 +45,8 @@ export const useMovementsStore = defineStore('movements', () => {
         if (filters.from) params.set('from', filters.from);
         if (filters.to) params.set('to', filters.to);
         if (filters.type !== ALL_MOVEMENT_TYPES) params.set('type', filters.type);
+        if (filters.asset !== ALL_MOVEMENT_TYPES) params.set('asset_id', filters.asset);
+        if (filters.status !== ALL_MOVEMENT_TYPES) params.set('status', filters.status);
         return params.toString();
     };
 
@@ -73,6 +83,21 @@ export const useMovementsStore = defineStore('movements', () => {
         return fetchMovements();
     };
 
+    // "Netejar filtres" (US7.2): tots els filtres al valor per defecte. La vista ho detecta i torna a carregar
+    const clearFilters = () => {
+        Object.assign(filters, defaultFilters());
+    };
+
+    // Si no es poden llegir, el filtre "Actiu" només té "Tots" i l'historial funciona igual
+    const fetchAssets = async () => {
+        try {
+            const data = await apiGet('/orders/assets');
+            assets.value = Array.isArray(data) ? data : [];
+        } catch {
+            assets.value = [];
+        }
+    };
+
     const nextPage = () => {
         if (!hasMore.value || loading.value) return;
         page.value += 1;
@@ -98,7 +123,8 @@ export const useMovementsStore = defineStore('movements', () => {
         movements.value = [];
         hasMore.value = false;
         page.value = 1;
-        Object.assign(filters, { from: '', to: '', type: ALL_MOVEMENT_TYPES });
+        Object.assign(filters, defaultFilters());
+        assets.value = [];
         loading.value = false;
         error.value = '';
     };
@@ -109,7 +135,7 @@ export const useMovementsStore = defineStore('movements', () => {
     });
 
     return {
-        movements, hasMore, page, filters, loading, error, dateRangeError,
-        fetchMovements, applyFilters, nextPage, prevPage, setOrderStatus, reset,
+        movements, hasMore, page, filters, assets, loading, error, dateRangeError,
+        fetchMovements, applyFilters, clearFilters, fetchAssets, nextPage, prevPage, setOrderStatus, reset,
     };
 });
