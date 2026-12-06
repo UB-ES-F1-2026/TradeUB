@@ -144,6 +144,7 @@ const formatTitle = (at) => formatPointDate(at, range.value)
 <style scoped>
 .price {
   display: grid;
+  min-width: 0;
   gap: var(--tub-space-4);
 }
 /* Eyebrow i rangs a l'esquerra, variació del període a la dreta */
@@ -177,6 +178,7 @@ const formatTitle = (at) => formatPointDate(at, range.value)
 /* Mateixa alçada que el gràfic, perquè la targeta no salti en canviar de rang */
 .price__panel {
   display: grid;
+  min-width: 0;
   min-height: 18rem;
 }
 .price__muted {

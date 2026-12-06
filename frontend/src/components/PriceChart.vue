@@ -153,9 +153,11 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Alçada fixa: Chart.js omple el contenidor i no ha de créixer amb el contingut */
+/* Alçada fixa: Chart.js omple el contenidor i no ha de créixer amb el contingut. min-width: 0 perquè, dins d'un grid,
+   el canvas (amb l'amplada en píxels) no impedeixi que el gràfic s'encongeixi en obrir la targeta o estrènyer la finestra */
 .price-chart {
   position: relative;
+  min-width: 0;
   height: 18rem;
 }
 
