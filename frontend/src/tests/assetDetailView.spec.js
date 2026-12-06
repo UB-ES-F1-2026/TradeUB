@@ -69,10 +69,10 @@ async function mountDetail(ticker = 'AAPL', { from } = {}) {
   }
   await router.push(`/actius/${ticker}`)
   await router.isReady()
-  // Les targetes de compra i venda tenen els seus tests: aquí només importa quan s'obren i què reben
+  // Les targetes de compra i venda i el gràfic tenen els seus tests: aquí només importa quan surten i què reben
   const wrapper = mount(
     { template: '<RouterView />' },
-    { global: { plugins: [router], stubs: { BuyCard: true, SellCard: true } } },
+    { global: { plugins: [router], stubs: { BuyCard: true, SellCard: true, AssetPriceChart: true } } },
   )
   await flushPromises()
   return { wrapper, router }
@@ -128,6 +128,17 @@ describe('AssetDetailView', () => {
       expect(plain(wrapper.get('[data-test="asset-price"]').text())).toBe('213,10 €')
       expect(wrapper.get('[data-test="asset-time"]').text()).toBe('12:37:06')
       expect(plain(wrapper.get('[data-test="asset-change"]').text())).toBe('−0,50 %')
+    })
+
+    it('mostra el gràfic del preu amb l\'actiu i el preu en directe (US10.2)', async () => {
+      mockAsset(APPLE)
+      const { wrapper } = await mountDetail()
+
+      live.quotes.value = { 7: { price: '213.10', price_at: '2026-11-30T11:37:06+00:00', market_open: true } }
+      await flushPromises()
+
+      const chart = wrapper.getComponent({ name: 'AssetPriceChart' })
+      expect(chart.props('asset')).toMatchObject({ id: 7, ticker: 'AAPL', price: '213.10', market_open: true })
     })
   })
 
