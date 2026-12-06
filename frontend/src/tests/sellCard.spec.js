@@ -55,8 +55,20 @@ async function mountCard({ held = 5, free = held, balance = 100, asset = ASSET }
   return { wrapper }
 }
 
+async function chooseMode(wrapper, mode) {
+  await wrapper.get(`[data-test="sell-mode"] input[value="${mode}"]`).setValue()
+}
+
 async function typeUnits(wrapper, units) {
+  if (!wrapper.find('[data-test="sell-units"]').exists()) await chooseMode(wrapper, 'units')
   await wrapper.get('[data-test="sell-units"]').setValue(units)
+}
+
+async function continueWithAmount(wrapper, amount) {
+  if (!wrapper.find('[data-test="sell-amount-input"]').exists()) await chooseMode(wrapper, 'amount')
+  await wrapper.get('[data-test="sell-amount-input"]').setValue(amount)
+  await wrapper.get('[data-test="sell-units-form"]').trigger('submit')
+  await flushPromises()
 }
 
 async function continueWith(wrapper, units) {
@@ -86,7 +98,7 @@ describe('SellCard', () => {
       expect(wrapper.get('[data-test="unit-price"]').text()).toContain('per unitat')
       expect(wrapper.get('[data-test="unit-price-change"]').text().replace(/\s/g, ' ')).toBe('+1,07 %')
       expect(wrapper.get('[data-test="unit-price-time"]').text()).toBe('12:37:05')
-      expect(wrapper.text()).toContain('Tens 5 unitats.')
+      expect(wrapper.text()).toContain('Tens 5 AAPL lliures. Fins a 8 decimals.')
       expect(wrapper.find('[data-test="sell-summary"]').exists()).toBe(false)
     })
 
@@ -98,7 +110,7 @@ describe('SellCard', () => {
       expect(wrapper.get('[data-test="sell-amount"]').text()).toBe(eur(30.3))
       expect(wrapper.get('[data-test="sell-commission"]').text()).toBe(`−${eur(0.31)}`)
       expect(wrapper.get('[data-test="sell-net"]').text()).toBe(eur(29.99))
-      expect(wrapper.text()).toContain('Import (3 unitats)')
+      expect(wrapper.text()).toContain('Import (3 AAPL)')
     })
 
     it("quan arriba un preu nou, l'import, la comissió i l'import net es recalculen", async () => {
@@ -134,9 +146,9 @@ describe('SellCard', () => {
     it("amb unitats no vàlides mostra l'error i no passa al PIN", async () => {
       const { wrapper } = await mountCard()
 
-      await continueWith(wrapper, '1,5')
+      await continueWith(wrapper, 'abc')
 
-      expect(wrapper.text()).toContain('Les unitats han de ser un nombre enter positiu.')
+      expect(wrapper.text()).toContain('Les unitats han de ser un nombre positiu.')
       expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(false)
     })
 
@@ -173,7 +185,7 @@ describe('SellCard', () => {
 
       expect(apiPost).toHaveBeenCalledWith(
         '/orders/sell',
-        { asset_id: 7, units: 3 },
+        { asset_id: 7, units: '3' },
         { 'X-PIN': '1234', 'Idempotency-Key': expect.stringMatching(UUID) },
       )
       expect(useAccountStore().balance).toBe(129.99)
@@ -254,7 +266,7 @@ describe('SellCard', () => {
     it('només es poden vendre les unitats lliures, i la pista diu quantes són en ordres pendents', async () => {
       const { wrapper } = await mountCard({ held: 5, free: 2 })
 
-      expect(wrapper.text()).toContain('Tens 5 unitats, 3 en ordres pendents.')
+      expect(wrapper.text()).toContain('Tens 2 AAPL lliures, 3 en ordres pendents.')
 
       await typeUnits(wrapper, '3')
 
@@ -324,6 +336,87 @@ describe('SellCard', () => {
       await confirmWith(wrapper, '1234')
 
       expect(keyOf(apiPost.mock.calls[1])).not.toBe(keyOf(apiPost.mock.calls[0]))
+    })
+  })
+
+  describe('fraccions, import i "Ven-ho tot" (US14.1)', () => {
+    const BITCOIN = { ...ASSET, id: 7, name: 'Bitcoin', ticker: 'BTC', type: 'cripto', price: '81245.30' }
+
+    it("s'obre en Unitats, amb les unitats lliures amb decimals a la pista", async () => {
+      const { wrapper } = await mountCard({ held: '0.0125', free: '0.0125', asset: BITCOIN })
+
+      expect(wrapper.get('[data-test="sell-mode"] input[value="units"]').element.checked).toBe(true)
+      expect(wrapper.text()).toContain('Tens 0,0125 BTC lliures. Fins a 8 decimals.')
+    })
+
+    it('"Ven-ho tot" posa totes les unitats lliures i mostra l\'import net (mock del PO)', async () => {
+      const { wrapper } = await mountCard({ held: '0.0125', free: '0.0125', asset: BITCOIN })
+      await chooseMode(wrapper, 'amount')
+
+      await wrapper.get('[data-test="sell-all"]').trigger('click')
+
+      expect(wrapper.get('[data-test="sell-units"]').element.value).toBe('0,0125')
+      expect(wrapper.text()).toContain('Import (0,0125 BTC)')
+      expect(wrapper.get('[data-test="sell-amount"]').text()).toBe(eur(1015.57))
+      expect(wrapper.get('[data-test="sell-commission"]').text()).toBe(`−${eur(1)}`)
+      expect(wrapper.get('[data-test="sell-net"]').text()).toBe(eur(1014.57))
+    })
+
+    it("\"Ven-ho tot\" no té el mínim d'1 €, però sí que l'import cobreixi la comissió", async () => {
+      // 0,05 unitats a 10,10 € són 0,51 €
+      const { wrapper } = await mountCard({ held: '0.05', free: '0.05' })
+      await wrapper.get('[data-test="sell-all"]').trigger('click')
+      await wrapper.get('[data-test="sell-units-form"]').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(true)
+    })
+
+    it("vendre menys de totes les unitats per menys d'1 € avisa del mínim", async () => {
+      const { wrapper } = await mountCard({ held: '1' })
+
+      await continueWith(wrapper, '0,05')
+
+      expect(wrapper.text()).toContain("L'import mínim és d'1 €.")
+      expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(false)
+    })
+
+    it("una posició de menys de 0,02 € no es pot vendre: la comissió s'ho emporta tot", async () => {
+      // 0,0009 unitats a 10,10 € són 0,01 €, i la comissió també
+      const { wrapper } = await mountCard({ held: '0.0009', free: '0.0009' })
+
+      await wrapper.get('[data-test="sell-all"]').trigger('click')
+      await wrapper.get('[data-test="sell-units-form"]').trigger('submit')
+      await flushPromises()
+
+      expect(wrapper.text()).toContain("L'import de la venda no cobreix la comissió.")
+      expect(wrapper.find('[data-test="pin-dialog"]').exists()).toBe(false)
+    })
+
+    it('per import ven les unitats que en resulten i envia l\'amount com a text', async () => {
+      apiPost.mockResolvedValue({
+        order_id: 'o-1', status: 'executada', price: '81245.30', balance: '199.00', units: '0.01126916',
+        order_units: '0.00123084', amount: '100.00', commission: '1.00', net: '99.00',
+      })
+      const { wrapper } = await mountCard({ held: '0.0125', free: '0.0125', asset: BITCOIN })
+
+      await continueWithAmount(wrapper, '100')
+      expect(wrapper.get('[data-test="sell-result-units"]').text()).toBe('0,00123084 BTC')
+      expect(wrapper.get('[data-test="sell-net"]').text()).toBe(eur(99))
+      await confirmWith(wrapper, '1234')
+
+      expect(apiPost.mock.calls[0][1]).toEqual({ asset_id: 7, amount: '100.00' })
+      expect(wrapper.get('[data-test="order-concept"]').text()).toBe('Venda de 0,00123084 BTC')
+    })
+
+    it('per import, més del que valen les unitats lliures avisa i desactiva "Continua"', async () => {
+      const { wrapper } = await mountCard({ held: '0.0125', free: '0.0125', asset: BITCOIN })
+      await chooseMode(wrapper, 'amount')
+
+      await wrapper.get('[data-test="sell-amount-input"]').setValue('2000')
+
+      expect(wrapper.text()).toContain(NOT_ENOUGH)
+      expect(wrapper.get('[data-test="sell-continue"]').attributes('disabled')).toBeDefined()
     })
   })
 })

@@ -106,6 +106,13 @@ describe('CarteraView', () => {
     expect(loss.classes()).toContain('positions__result--down')
   })
 
+  it('mostra les unitats amb decimals sense zeros de més i amb coma (US14.1)', async () => {
+    mockApi(VERIFIED, [{ ...apple, units: '0.01250000' }])
+    const { wrapper } = await mountCartera()
+
+    expect(plain(wrapper.get('[data-test="position-units"]').text())).toBe('Unitats 0,0125')
+  })
+
   it('mostra el resum amb el valor total, l\'import invertit i el guany o la pèrdua', async () => {
     mockApi(VERIFIED, [apple, world])
     const { wrapper } = await mountCartera()
