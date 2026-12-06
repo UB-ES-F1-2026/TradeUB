@@ -17,6 +17,23 @@ test.beforeEach(async ({ page }) => {
   await expect(page).not.toHaveURL(/\/(login|mfa|onboarding)/)
 })
 
+// 3 PIN incorrectes seguits bloquegen el PIN 15 minuts (US1.6) i només un encert torna el comptador a 0.
+// Si un test ha enviat un PIN incorrecte i no n'ha confirmat cap de correcte, encara que hagi fallat a mig camí,
+// es desa el mateix PIN amb el PIN actual correcte
+let pinAttemptsPending = false
+
+test.afterEach(async ({ page }) => {
+  if (!pinAttemptsPending) return
+  await page.goto('/perfil')
+  await page.getByRole('button', { name: 'Canviar el PIN' }).click()
+  await page.getByLabel('PIN actual').fill(E2E_PIN)
+  await page.getByLabel('PIN nou', { exact: true }).fill(E2E_PIN)
+  await page.getByLabel('Repeteix el PIN nou').fill(E2E_PIN)
+  await page.getByRole('button', { name: 'Desa el PIN' }).click()
+  await expect(page.getByText('PIN de seguretat canviat.')).toBeVisible()
+  pinAttemptsPending = false
+})
+
 // "1.234,56 €" → 1234.56
 const euros = (text) => Number(text.replace(/[^\d,-]/g, '').replace(',', '.'))
 
@@ -57,6 +74,7 @@ test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.
   await page.getByRole('button', { name: 'Continua' }).click()
   const pin = page.getByTestId('pin-input')
 
+  pinAttemptsPending = true
   await pin.fill(WRONG_PIN)
   await page.getByRole('button', { name: 'Confirma' }).click()
   await expect(page.getByText('El PIN introduït és incorrecte.')).toBeVisible()
@@ -65,6 +83,7 @@ test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.
   await pin.fill(E2E_PIN)
   await page.getByRole('button', { name: 'Confirma' }).click()
   await expect(page.getByTestId('withdrawal-success')).toBeVisible()
+  pinAttemptsPending = false
   await expectBalance(page, before - Number(AMOUNT))
 
   const row = await latestMovement(page)
@@ -75,6 +94,7 @@ test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.
 test('canviar el PIN amb el PIN actual equivocat (US1.5)', async ({ page }) => {
   await page.goto('/perfil')
   await page.getByRole('button', { name: 'Canviar el PIN' }).click()
+  pinAttemptsPending = true
   await page.getByLabel('PIN actual').fill(WRONG_PIN)
   // El PIN nou és el mateix: si per error es desés, l'usuari de prova no canviaria
   await page.getByLabel('PIN nou', { exact: true }).fill(E2E_PIN)
