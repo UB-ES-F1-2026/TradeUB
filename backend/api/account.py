@@ -322,7 +322,7 @@ MOVEMENTS_PAGE_SIZE = 20
 # o rebutjades (US6.6)
 MOVEMENTS_VIEW = "account_history"
 MOVEMENTS_COLUMNS = (
-    "id, created_at, type, amount, balance_after, iban_masked, order_id, status, units, ticker"
+    "id, created_at, type, amount, balance_after, iban_masked, order_id, asset_id, status, units, ticker"
 )
 
 
@@ -354,6 +354,10 @@ def list_movements(
     date_to: date | None = Query(None, alias="to"),
     movement_type: Literal["ingres", "retirada", "compra", "venda"] | None = Query(
         None, alias="type"
+    ),
+    asset_id: int | None = Query(None, gt=0),
+    movement_status: Literal["executada", "pendent", "cancellada", "rebutjada"] | None = Query(
+        None, alias="status"
     ),
     limit: int = Query(MOVEMENTS_PAGE_SIZE, ge=1, le=100),
     offset: int = Query(0, ge=0),
@@ -404,6 +408,10 @@ def list_movements(
         query = query.lte("created_at", end_of_day.isoformat())
     if movement_type:
         query = query.eq("type", movement_type)
+    if asset_id:
+        query = query.eq("asset_id", asset_id)
+    if movement_status:
+        query = query.in_("type", [BUY, SELL]).eq("status", movement_status)
 
     try:
         # Es demana una fila de més per saber si hi ha pàgina següent.

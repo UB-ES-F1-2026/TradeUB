@@ -8,12 +8,14 @@ import { useMovementsStore } from '../stores/movements'
 import { useVerificationStore } from '../stores/verification'
 import { formatCurrency } from '../utils/currency'
 import {
+  MOVEMENT_STATUS_OPTIONS,
   MOVEMENT_TYPE_OPTIONS,
   formatMovementDate,
   formatMovementTime,
   formatSignedAmount,
   isIncoming,
   isPendingMovement,
+  movementAssetOptions,
   movementStatus,
   movementTypeLabel,
 } from '../utils/movements'
@@ -39,11 +41,16 @@ const checked = ref(false)
 onMounted(async () => {
   await verification.load()
   checked.value = true
-  if (verification.canOperate) movements.fetchMovements()
+  if (!verification.canOperate) return
+  movements.fetchMovements()
+  movements.fetchAssets()
 })
 
-// Qualsevol canvi de filtre recarrega des de la primera pàgina
+// Qualsevol canvi de filtre recarrega des de la primera pàgina, també "Netejar filtres"
 watch(() => ({ ...movements.filters }), () => movements.applyFilters())
+
+// Filtre "Actiu" (US7.2): els actius que l'usuari ha comprat o venut
+const assetOptions = computed(() => movementAssetOptions(movements.assets))
 
 // Detall d'una compra o venda (US6.5). Només s'obren les files amb ordre: els ingressos, les retirades i les compres i
 // vendes anteriors a la taula d'ordres no en tenen (C4). Obrir i tancar el detall no canvia de ruta ni torna a carregar
@@ -143,6 +150,28 @@ const isEstimated = (movement) => {
           :options="MOVEMENT_TYPE_OPTIONS"
           data-test="filter-type"
         />
+        <UiSelect
+          v-model="movements.filters.asset"
+          label="Actiu"
+          :options="assetOptions"
+          data-test="filter-asset"
+        />
+        <UiSelect
+          v-model="movements.filters.status"
+          label="Estat"
+          :options="MOVEMENT_STATUS_OPTIONS"
+          data-test="filter-status"
+        />
+        <div class="filters__actions">
+          <UiButton
+            variant="ghost"
+            size="sm"
+            data-test="filters-clear"
+            @click="movements.clearFilters()"
+          >
+            Netejar filtres
+          </UiButton>
+        </div>
       </UiCard>
 
       <UiAlert
@@ -379,10 +408,19 @@ const isEstimated = (movement) => {
 
 .filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: var(--tub-space-4);
   /* Els camps porten marge inferior propi; es compensa perquè la targeta quedi equilibrada */
   padding-bottom: var(--tub-space-2);
+}
+/* "Netejar filtres" a sota dels camps, a la dreta */
+.filters__actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+  /* Els camps ja porten marge inferior: el botó queda just a sota */
+  margin-top: calc(-1 * var(--tub-space-4));
+  margin-bottom: var(--tub-space-2);
 }
 
 .empty {
@@ -509,6 +547,9 @@ const isEstimated = (movement) => {
   .filters {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+  .filters__actions {
+    margin-top: 0;
   }
 
   /* Cada moviment passa a ser un bloc: concepte i import a dalt, data i saldo a sota */

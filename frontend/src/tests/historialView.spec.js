@@ -31,11 +31,18 @@ const deposit = {
   balance_after: '1250.00',
 }
 
-// /users/me dona l'estat de verificació; /account/movements, la pàgina demanada
+// Actius de les ordres de l'usuari per al filtre "Actiu" (US7.2)
+const ORDER_ASSETS = [
+  { asset_id: 7, ticker: 'AAPL', name: 'Apple' },
+  { asset_id: 12, ticker: 'MSFT', name: 'Microsoft' },
+]
+
+// /users/me dona l'estat de verificació; /orders/assets, els actius del filtre; /account/movements, la pàgina demanada
 function mockApi(user, ...pages) {
   const queue = [...pages]
   apiGet.mockImplementation(async (path) => {
     if (path === '/users/me') return user
+    if (path === '/orders/assets') return ORDER_ASSETS
     return queue.length > 1 ? queue.shift() : queue[0]
   })
 }
@@ -245,7 +252,8 @@ describe("HistorialView: detall d'una compra o venda (US6.5)", () => {
     await flushPromises()
 
     expect(dialogOpen(wrapper)).toBe(false)
-    expect(apiGet.mock.calls.some(([path]) => path.startsWith('/orders/'))).toBe(false)
+    // /orders/assets és la llista del filtre "Actiu" (US7.2), no el detall d'una ordre
+    expect(apiGet.mock.calls.some(([path]) => path.startsWith('/orders/') && path !== '/orders/assets')).toBe(false)
   })
 
   it('obrir i tancar el detall conserva els filtres i la pàgina sense tornar a carregar la llista', async () => {
@@ -515,5 +523,114 @@ describe("HistorialView: cancel·lar una ordre pendent (US6.7)", () => {
     expect(apiPost).toHaveBeenCalledWith('/orders/ordre-p/cancel', {})
     expect(wrapper.get('[data-test="movement-status"]').text()).toBe('Cancel·lada')
     expect(cancelButtons(wrapper)).toHaveLength(0)
+  })
+})
+
+// US7.2: filtres "Actiu" i "Estat" i el botó "Netejar filtres"
+describe('HistorialView: filtres actiu i estat (US7.2)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  const FILTERS = ['filter-from', 'filter-to', 'filter-type', 'filter-asset', 'filter-status']
+  const lastQuery = () => new URLSearchParams(movementCalls().at(-1).split('?')[1])
+  const optionLabels = (wrapper, field) =>
+    wrapper.get(`[data-test="${field}"]`).findAll('option:not([disabled])').map((option) => option.text())
+
+  // C1: cinc camps, en l'ordre dels mocks
+  it('mostra els filtres Data inici, Data fi, Tipus, Actiu i Estat', async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const wrapper = await mountHistorial()
+
+    const labels = wrapper.get('[data-test="movement-filters"]').findAll('label').map((label) => label.text())
+    expect(labels).toEqual(['Data inici', 'Data fi', 'Tipus', 'Actiu', 'Estat'])
+  })
+
+  // C1: "Actiu" té els actius que l'usuari ha comprat o venut
+  it('el filtre Actiu té "Tots" i els actius de les ordres de l\'usuari', async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const wrapper = await mountHistorial()
+
+    expect(apiGet).toHaveBeenCalledWith('/orders/assets')
+    expect(optionLabels(wrapper, 'filter-asset')).toEqual(['Tots', 'Apple (AAPL)', 'Microsoft (MSFT)'])
+    expect(wrapper.get('[data-test="filter-asset"]').element.value).toBe('tots')
+  })
+
+  it('el filtre Estat té Tots, Executada, Pendent, Cancel·lada i Rebutjada', async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const wrapper = await mountHistorial()
+
+    expect(optionLabels(wrapper, 'filter-status')).toEqual(['Tots', 'Executada', 'Pendent', 'Cancel·lada', 'Rebutjada'])
+  })
+
+  // C2: en triar un actiu, el backend només retorna les seves compres i vendes
+  it("en triar un actiu torna a carregar des de la primera pàgina amb el seu id", async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: true })
+    const wrapper = await mountHistorial()
+    await wrapper.get('[data-test="page-next"]').trigger('click')
+    await flushPromises()
+
+    await wrapper.get('[data-test="filter-asset"]').setValue('7')
+    await flushPromises()
+
+    expect(lastQuery().get('asset_id')).toBe('7')
+    expect(lastQuery().get('offset')).toBe('0')
+    expect(wrapper.get('[data-test="page-number"]').text()).toBe('Pàgina 1')
+  })
+
+  // C1: els filtres es combinen
+  it("l'actiu i l'estat es combinen amb el tipus i les dates", async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const wrapper = await mountHistorial()
+
+    await wrapper.get('[data-test="filter-from"]').setValue('2026-11-01')
+    await wrapper.get('[data-test="filter-type"]').setValue('compra')
+    await wrapper.get('[data-test="filter-asset"]').setValue('12')
+    await wrapper.get('[data-test="filter-status"]').setValue('pendent')
+    await flushPromises()
+
+    expect(Object.fromEntries(lastQuery())).toEqual({
+      limit: '20', offset: '0', from: '2026-11-01', type: 'compra', asset_id: '12', status: 'pendent',
+    })
+  })
+
+  // C3: "Netejar filtres" torna tots els filtres al valor per defecte i torna a carregar
+  it('"Netejar filtres" torna els cinc filtres al valor per defecte', async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const wrapper = await mountHistorial()
+    await wrapper.get('[data-test="filter-from"]').setValue('2026-11-01')
+    await wrapper.get('[data-test="filter-to"]').setValue('2026-11-30')
+    await wrapper.get('[data-test="filter-type"]').setValue('venda')
+    await wrapper.get('[data-test="filter-asset"]').setValue('7')
+    await wrapper.get('[data-test="filter-status"]').setValue('executada')
+    await flushPromises()
+
+    await wrapper.get('[data-test="filters-clear"]').trigger('click')
+    await flushPromises()
+
+    const values = FILTERS.map((field) => wrapper.get(`[data-test="${field}"]`).element.value)
+    expect(values).toEqual(['', '', 'tots', 'tots', 'tots'])
+    expect(Object.fromEntries(lastQuery())).toEqual({ limit: '20', offset: '0' })
+  })
+
+  it('si els actius no es poden llegir, el filtre Actiu només té "Tots" i l\'historial es mostra', async () => {
+    mockApi(VERIFIED, { movements: [withdrawal], has_more: false })
+    const listOrUser = apiGet.getMockImplementation()
+    apiGet.mockImplementation(async (path) => {
+      if (path === '/orders/assets') throw new ApiError(500, "No s'han pogut recuperar els actius de les ordres")
+      return listOrUser(path)
+    })
+    const wrapper = await mountHistorial()
+
+    expect(optionLabels(wrapper, 'filter-asset')).toEqual(['Tots'])
+    expect(wrapper.findAll('[data-test="movement-row"]')).toHaveLength(1)
+  })
+
+  it("sense verificar no demana els actius del filtre", async () => {
+    mockApi(PENDING, { movements: [], has_more: false })
+    await mountHistorial()
+
+    expect(apiGet).not.toHaveBeenCalledWith('/orders/assets')
   })
 })
