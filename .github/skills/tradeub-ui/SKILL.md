@@ -92,6 +92,12 @@ modificar-la.
 <MarketFeed :items="[{ id: 1, ... }]" label="Actualitat del mercat" :seconds-per-card="6">
   <template #item="{ item }">...</template>
 </MarketFeed>
+
+<!-- Gràfic de línia (components/PriceChart.vue, no és un Ui*; fa servir Chart.js). No demana dades: rep els
+     punts [{ at, price }], la referència (línia discontínua) i els formats del tooltip. Els colors es llegeixen
+     dels tokens amb getComputedStyle; no s'hi posen hex. Sense animació, alçada fixa (18rem, 13rem a 900 px) -->
+<PriceChart :points="punts" :reference-price="200" trend="up" label="Preu d'Apple Inc. · 1 dia"
+            :format-title="(at) => ..." :format-value="formatPrice" />
 ```
 
 ## Com canviar l'estil de tota l'app
