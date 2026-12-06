@@ -157,7 +157,7 @@ def test_default_query_filters_by_token_subject_newest_first(
         ("table", "account_history"),
         (
             "select",
-            "id, created_at, type, amount, balance_after, iban_masked, order_id, status, units, ticker",
+            "id, created_at, type, amount, balance_after, iban_masked, order_id, asset_id, status, units, ticker",
         ),
         ("eq", "user_id", SUBJECT),
         ("order", "is_pending", True),
@@ -182,6 +182,27 @@ def test_filters_reach_the_query(client, make_token, fake_movements):
     assert ("gte", "created_at", "2026-11-01T00:00:00+00:00") in fake.calls
     assert ("lte", "created_at", "2026-11-15T23:59:59.999999+00:00") in fake.calls
     assert ("eq", "type", "retirada") in fake.calls
+    assert ("range", 10, 15) in fake.calls
+
+
+def test_asset_and_status_filters_reach_the_query(client, make_token, fake_movements):
+    """Els filtres nous s'apliquen a la consulta abans de paginar."""
+    fake = fake_movements()
+
+    response = get(
+        client,
+        make_token,
+        asset_id=7,
+        status="pendent",
+        **{"from": "2026-11-01", "to": "2026-11-15", "type": "compra"},
+        limit=5,
+        offset=10,
+    )
+
+    assert response.status_code == 200
+    assert ("eq", "asset_id", 7) in fake.calls
+    assert ("in_", "type", ["compra", "venda"]) in fake.calls
+    assert ("eq", "status", "pendent") in fake.calls
     assert ("range", 10, 15) in fake.calls
 
 
@@ -327,6 +348,8 @@ def test_buy_and_sell_filters_reach_the_query(
     "params",
     [
         {"type": "dividend"},
+        {"asset_id": 0},
+        {"status": "desconegut"},
         {"from": "15/11/2026"},
         {"limit": 0},
         {"limit": 101},
