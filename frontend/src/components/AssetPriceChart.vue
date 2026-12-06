@@ -18,7 +18,7 @@ import {
 import PriceChart from './PriceChart.vue'
 import { UiAlert, UiCard, UiTabs } from './ui'
 
-// Gràfic del preu a la fitxa d'un actiu (US10.2). Cada rang demana GET /assets/{ticker}/prices (#206); a 1D i amb el
+// Gràfic del preu a la fitxa d'un actiu (US10.2). Cada rang demana GET /assets/{ticker}/prices (issue 206); a 1D i amb el
 // mercat obert, cada preu en directe que rep la fitxa (US5.6) hi entra. Al costat dels rangs, la variació del període
 const props = defineProps({
   // L'actiu amb el preu en directe: id, ticker, name, price, price_at i market_open
