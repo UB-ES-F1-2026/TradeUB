@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AssetPosition from '../components/AssetPosition.vue'
+import AssetPriceChart from '../components/AssetPriceChart.vue'
 import BuyCard from '../components/BuyCard.vue'
 import MarketClosed from '../components/MarketClosed.vue'
 import SellCard from '../components/SellCard.vue'
@@ -247,13 +248,8 @@ function back() {
           class="asset__columns"
           :class="{ 'asset__columns--split': position || operation }"
         >
-          <!-- Espai per al gràfic del preu (US10.2) -->
-          <div
-            class="asset__chart"
-            aria-hidden="true"
-          >
-            Espai per al gràfic del preu (US10.2)
-          </div>
+          <!-- Gràfic del preu amb els rangs (US10.2), amb el mateix preu en directe que la capçalera -->
+          <AssetPriceChart :asset="live" />
           <!-- Columna dreta: la targeta de compra o venda, damunt de la posició -->
           <div
             v-if="position || operation"
@@ -375,18 +371,6 @@ function back() {
   display: grid;
   gap: var(--tub-space-5);
 }
-.asset__chart {
-  display: grid;
-  place-items: center;
-  min-height: 18rem;
-  padding: var(--tub-space-4);
-  border: 2px dashed var(--tub-border-strong);
-  border-radius: var(--tub-radius-xl);
-  color: var(--tub-text-muted);
-  font-size: var(--tub-text-sm);
-  text-align: center;
-}
-
 .asset__center {
   display: grid;
   place-items: center;
@@ -431,12 +415,9 @@ function back() {
   .asset__columns--split {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* En una sola columna, la targeta i la posició van abans de l'espai del gràfic */
+  /* En una sola columna, la targeta i la posició van abans del gràfic */
   .asset__side {
     order: -1;
-  }
-  .asset__chart {
-    min-height: 12rem;
   }
 }
 </style>
