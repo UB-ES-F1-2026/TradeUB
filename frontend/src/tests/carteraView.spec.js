@@ -37,12 +37,16 @@ const world = {
   price: '95.10',
 }
 
-// /users/me dona l'estat de verificació; /account/positions, les posicions (o l'error)
-function mockApi(user, positions) {
+const NO_SALES = { realized_pnl: '0.00', sales: 0 }
+
+// /users/me dona l'estat de verificació; /account/positions, les posicions, i /account/realized-pnl, el resultat de
+// les vendes (US8.8). Un Error es llança en lloc de retornar-lo
+function mockApi(user, positions, realized = NO_SALES) {
   apiGet.mockImplementation(async (path) => {
     if (path === '/users/me') return user
-    if (positions instanceof Error) throw positions
-    return positions
+    const response = path === '/account/realized-pnl' ? realized : positions
+    if (response instanceof Error) throw response
+    return response
   })
 }
 
@@ -174,6 +178,60 @@ describe('CarteraView', () => {
 
     expect(wrapper.get('[data-test="positions-error"]').text()).toBe(PORTFOLIO_LOAD_ERROR)
     expect(wrapper.findAll('[data-test="position-row"]')).toHaveLength(0)
+  })
+
+  describe('guany o pèrdua realitzat (US8.8)', () => {
+    const realizedOf = (wrapper) => wrapper.get('[data-test="summary-realized"]')
+
+    it('mostra el guany de les vendes al resum, separat del no realitzat', async () => {
+      mockApi(VERIFIED, [apple, world], { realized_pnl: '6.93', sales: 2 })
+      const { wrapper } = await mountCartera()
+
+      expect(plain(realizedOf(wrapper).text())).toBe('+6,93 €')
+      expect(realizedOf(wrapper).classes()).toContain('summary__result--up')
+      expect(plain(wrapper.get('[data-test="summary-result"]').text())).toBe('+21,00 € +1,56 %')
+    })
+
+    it('una pèrdua surt amb el signe menys i en vermell', async () => {
+      mockApi(VERIFIED, [apple], { realized_pnl: '-12.50', sales: 1 })
+      const { wrapper } = await mountCartera()
+
+      expect(plain(realizedOf(wrapper).text())).toBe('−12,50 €')
+      expect(realizedOf(wrapper).classes()).toContain('summary__result--down')
+    })
+
+    it('un resultat de 0,00 € no porta signe ni color', async () => {
+      mockApi(VERIFIED, [apple], { realized_pnl: '0.00', sales: 1 })
+      const { wrapper } = await mountCartera()
+
+      expect(plain(realizedOf(wrapper).text())).toBe('0,00 €')
+      expect(realizedOf(wrapper).classes()).toContain('summary__result--flat')
+    })
+
+    it('es veu encara que no quedin posicions, al costat de l\'avís', async () => {
+      mockApi(VERIFIED, [], { realized_pnl: '6.93', sales: 2 })
+      const { wrapper } = await mountCartera()
+
+      expect(plain(realizedOf(wrapper).text())).toBe('+6,93 €')
+      expect(wrapper.get('[data-test="positions-empty"]').text()).toContain('Encara no tens cap inversió.')
+    })
+
+    it('sense cap venda no es mostra', async () => {
+      mockApi(VERIFIED, [apple])
+      const { wrapper } = await mountCartera()
+
+      expect(wrapper.find('[data-test="portfolio-summary"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="summary-realized"]').exists()).toBe(false)
+    })
+
+    it('si falla la càrrega del resultat les posicions es continuen veient', async () => {
+      mockApi(VERIFIED, [apple, world], new ApiError(500, 'Error intern'))
+      const { wrapper } = await mountCartera()
+
+      expect(wrapper.findAll('[data-test="position-row"]')).toHaveLength(2)
+      expect(wrapper.find('[data-test="positions-error"]').exists()).toBe(false)
+      expect(wrapper.find('[data-test="summary-realized"]').exists()).toBe(false)
+    })
   })
 
   it('sense verificar mostra l\'avís i no demana les posicions', async () => {
