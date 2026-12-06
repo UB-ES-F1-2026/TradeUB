@@ -41,4 +41,21 @@ describe('UiRadioGroup', () => {
     expect(wrapper.findAll('label')[1].classes()).toContain('ui-radio--selected')
     expect(wrapper.findAll('label')[0].classes()).not.toContain('ui-radio--selected')
   })
+
+  it('la variant segmentada (US14.1) manté els botons de ràdio, amagats a la vista', async () => {
+    wrapper = mount(UiRadioGroup, {
+      props: { options, name: 'mode', label: 'Comprar per', modelValue: 'a', variant: 'segmented' },
+    })
+
+    expect(wrapper.classes()).toContain('ui-radio-group--segmented')
+    expect(wrapper.findAll('input[type="radio"]')).toHaveLength(2)
+    await wrapper.findAll('input[type="radio"]')[1].setValue(true)
+    expect(wrapper.emitted('update:modelValue')[0]).toEqual(['b'])
+  })
+
+  it('per defecte és la variant de qüestionari', () => {
+    wrapper = mountGroup()
+
+    expect(wrapper.classes()).toContain('ui-radio-group--default')
+  })
 })

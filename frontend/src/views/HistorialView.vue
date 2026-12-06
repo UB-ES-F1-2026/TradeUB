@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import OrderDetailDialog from '../components/OrderDetailDialog.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiPage, UiSelect } from '../components/ui'
+import { useAccountStore } from '../stores/account'
 import { useMovementsStore } from '../stores/movements'
 import { useVerificationStore } from '../stores/verification'
 import { formatCurrency } from '../utils/currency'
@@ -16,12 +17,21 @@ import {
   movementStatus,
   movementTypeLabel,
 } from '../utils/movements'
-import { orderStatusLabel, orderStatusVariant } from '../utils/orders'
+import {
+  CANCEL_ORDER_LABEL,
+  ORDER_STATUS,
+  cancelOrderErrorMessage,
+  isCancellable,
+  isOrderOutdated,
+  orderStatusLabel,
+  orderStatusVariant,
+} from '../utils/orders'
 
 // L'historial només està disponible amb la identitat verificada i els termes acceptats (US2.4).
 // El backend també ho comprova a GET /account/movements
 const verification = useVerificationStore()
 const movements = useMovementsStore()
+const account = useAccountStore()
 
 // Fins que no s'ha comprovat l'estat en aquesta visita no es mostra ni l'historial ni l'avís
 const checked = ref(false)
@@ -42,6 +52,35 @@ const openOrderId = ref(null)
 
 function openOrder(movement) {
   if (movement.order_id) openOrderId.value = movement.order_id
+}
+
+// Cancel·lació d'una ordre pendent des de la seva fila (US6.7), sense PIN ni cap pas de confirmació. Si va bé, la fila
+// passa a "Cancel·lada" i el store account torna a llegir el saldo i les posicions. Si falla, es mostra l'error del
+// backend; si l'ordre ja no era pendent (409), es torna a llegir la llista. El clic no obre el detall de la fila
+const cancellingId = ref(null)
+const cancelError = ref('')
+
+const canCancel = (movement) => Boolean(movement.order_id) && isCancellable(movementStatus(movement))
+
+async function cancelOrder(movement) {
+  const id = movement.order_id
+  cancelError.value = ''
+  cancellingId.value = id
+  try {
+    await account.cancelOrder(id)
+    movements.setOrderStatus(id, ORDER_STATUS.cancelled)
+  } catch (e) {
+    cancelError.value = cancelOrderErrorMessage(e)
+    if (isOrderOutdated(e)) movements.fetchMovements()
+  } finally {
+    cancellingId.value = null
+  }
+}
+
+// Des del detall: la fila canvia igual que si s'hagués cancel·lat des de la llista
+function onOrderCancelled(id) {
+  cancelError.value = ''
+  movements.setOrderStatus(id, ORDER_STATUS.cancelled)
 }
 
 // Les ordres pendents (US6.6) van en un grup a dalt, que s'amaga si no n'hi ha cap. El backend ja les retorna
@@ -146,6 +185,14 @@ const isEstimated = (movement) => {
       </UiCard>
 
       <template v-else-if="movements.movements.length">
+        <UiAlert
+          v-if="cancelError"
+          variant="error"
+          data-test="cancel-error"
+        >
+          {{ cancelError }}
+        </UiAlert>
+
         <UiCard
           padding="md"
           class="list"
@@ -222,6 +269,25 @@ const isEstimated = (movement) => {
                     class="movements__sub"
                     data-test="movement-type"
                   >{{ movementTypeLabel(movement.type) }}</span>
+                  <!-- El contenidor atura el clic i les tecles perquè no obrin el detall de la fila -->
+                  <div
+                    v-if="canCancel(movement)"
+                    class="movements__actions"
+                    @click.stop
+                    @keydown.stop
+                  >
+                    <UiButton
+                      variant="secondary"
+                      size="sm"
+                      :loading="cancellingId === movement.order_id"
+                      :disabled="cancellingId !== null"
+                      :aria-label="`${CANCEL_ORDER_LABEL}: ${movement.concept}`"
+                      data-test="movement-cancel"
+                      @click="cancelOrder(movement)"
+                    >
+                      {{ CANCEL_ORDER_LABEL }}
+                    </UiButton>
+                  </div>
                 </td>
                 <td
                   class="movements__status"
@@ -265,6 +331,8 @@ const isEstimated = (movement) => {
         <OrderDetailDialog
           :order-id="openOrderId"
           @close="openOrderId = null"
+          @cancelled="onOrderCancelled"
+          @outdated="movements.fetchMovements()"
         />
 
         <nav
@@ -401,6 +469,10 @@ const isEstimated = (movement) => {
   margin-top: var(--tub-space-1);
   font-size: var(--tub-text-sm);
   color: var(--tub-text-muted);
+}
+/* "Cancel·la l'ordre" sota el concepte d'una ordre pendent (US6.7) */
+.movements__actions {
+  margin-top: var(--tub-space-2);
 }
 .movements__amount {
   font-weight: 600;

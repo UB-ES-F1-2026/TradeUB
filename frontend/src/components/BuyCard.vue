@@ -1,37 +1,47 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError } from '../services/api'
 import MarketClosedNotice from './MarketClosedNotice.vue'
 import OrderPinDialog from './OrderPinDialog.vue'
 import UnitPrice from './UnitPrice.vue'
-import { UiAlert, UiBadge, UiButton, UiCard, UiInput } from './ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiRadioGroup } from './ui'
 import { assetTypeLabel } from '../utils/assets'
 import { formatCurrency } from '../utils/currency'
 import {
+  AMOUNT_FORMAT_ERROR,
   BUY_FAILED_ERROR,
   BUY_INSUFFICIENT_BALANCE_ERROR,
+  MIN_AMOUNT_ERROR,
+  ORDER_MODE,
+  ORDER_MODE_OPTIONS,
   UNITS_FORMAT_ERROR,
+  amountError,
+  amountText,
   buyQuote,
+  buyQuoteForAmount,
+  parseAmountCents,
   parseUnits,
   unitsError,
 } from '../utils/buy'
+import { formatUnits, unitsLabel, unitsToText } from '../utils/units'
 import { insufficientBalanceError } from '../utils/withdrawal'
 
-// Targeta "Comprar" (US6.1): s'obre des d'un resultat de la cerca. L'usuari tria les unitats, veu el cost, la
-// comissió, el total i el saldo que li quedarà, i confirma amb el PIN. El càlcul d'aquí és només la revisió: el
-// cobrament el fa el backend amb el seu preu en confirmar (US5.6). Si la compra va bé, la targeta es tanca sense missatge d'èxit
+// Targeta "Comprar" (US6.1): s'obre des de la fitxa de l'actiu. L'usuari tria quant compra, veu el cost, la comissió, el
+// total i el saldo que li quedarà, i confirma amb el PIN. Es pot comprar per import en euros o per unitats, amb fins a 8
+// decimals (US14.1); s'obre en Import. El càlcul d'aquí és només la revisió: el cobrament el fa el backend amb el seu
+// preu en confirmar (US5.6). Si la compra va bé, la targeta es tanca quan l'usuari tanca el resultat
 const props = defineProps({
   // Fila de la cerca amb el preu en directe (US5.6): id, name, ticker, type, price, price_at, daily_change_pct i
-  // market_open. Actius la torna a passar a cada actualització, i la revisió es recalcula amb el preu nou
+  // market_open. La fitxa la torna a passar a cada actualització, i la revisió es recalcula amb el preu nou
   asset: { type: Object, required: true },
 })
 const emit = defineEmits(['close'])
 
 const account = useAccountStore()
+const modeName = `buy-mode-${useId()}`
 
 const format = (amount) => formatCurrency(amount, account.currency)
-const unitsText = (units) => (units === 1 ? '1 unitat' : `${units} unitats`)
 
 // El saldo pot no estar carregat si l'usuari no ha passat per Compte d'efectiu
 onMounted(() => {
@@ -41,38 +51,65 @@ onMounted(() => {
 // Avís a dalt de la targeta: error de base de dades, actiu inexistent o usuari sense permís
 const serverError = ref('')
 
-// --- Unitats i revisió del cost ------------------------------------------------------------------------------
+// --- Import o unitats i revisió del cost ---------------------------------------------------------------------
+// Cada mode té el seu camp: en canviar de mode no es perd el que s'havia escrit a l'altre
+const mode = ref(ORDER_MODE.amount)
+const byAmount = computed(() => mode.value === ORDER_MODE.amount)
+const amountInput = ref('')
 const unitsInput = ref('')
 const submitted = ref(false)
-const unitsServerError = ref('')
+const fieldServerError = ref('')
 
+const amountCents = computed(() => parseAmountCents(amountInput.value))
 const units = computed(() => parseUnits(unitsInput.value))
-
-const unitsFieldError = computed(() => {
-  if (unitsServerError.value) return unitsServerError.value
-  return submitted.value ? unitsError(unitsInput.value) : ''
-})
 
 // Sense preu (no hauria de passar) no hi ha revisió
 const hasPrice = computed(() => Number.isFinite(Number.parseFloat(props.asset.price)))
 
-// Amb unitats vàlides es mostra la revisió. Es compara amb el saldo disponible, sense el reservat per les compres
-// pendents (US6.6). Amb el saldo desconegut no es bloqueja: ho comprova el backend
+// Es compara amb el saldo disponible, sense el reservat per les compres pendents (US6.6). Amb el saldo desconegut no
+// es bloqueja: ho comprova el backend
+const balance = computed(() => (account.hasBalance ? account.available : null))
+
+// Amb un import vàlid (d'1 € com a mínim) o unes unitats vàlides es mostra la revisió
 const quote = computed(() => {
-  if (units.value === null || !hasPrice.value) return null
-  return buyQuote(units.value, props.asset.price, account.hasBalance ? account.available : null)
+  if (!hasPrice.value) return null
+  if (byAmount.value) {
+    if (amountError(amountInput.value)) return null
+    const result = buyQuoteForAmount(amountCents.value, props.asset.price, balance.value)
+    return result.units > 0n ? result : null
+  }
+  return units.value === null ? null : buyQuote(units.value, props.asset.price, balance.value)
 })
+
+// Els errors del camp surten en prémer "Continua". En Unitats, el mínim d'1 € depèn del preu: es mira a la revisió
+const fieldError = computed(() => {
+  if (fieldServerError.value) return fieldServerError.value
+  if (!submitted.value) return ''
+  if (byAmount.value) return amountError(amountInput.value) || (quote.value?.belowMinimum ? MIN_AMOUNT_ERROR : '')
+  return unitsError(unitsInput.value) || (quote.value?.belowMinimum ? MIN_AMOUNT_ERROR : '')
+})
+
+// En Import, la pista diu quantes unitats en resulten amb el preu en directe
+const amountHint = computed(() =>
+  quote.value ? `Mínim 1 €. Rebràs ≈ ${formatUnits(quote.value.units)} ${props.asset.ticker}.` : 'Mínim 1 €.'
+)
 
 const insufficientMessage = computed(() => {
   if (!quote.value || quote.value.enough) return ''
   return insufficientBalanceError(quote.value.missing, account.currency)
 })
 
-// Canviar les unitats és una operació nova: necessita una clau d'idempotència nova
-function clearUnitsMessages() {
-  unitsServerError.value = ''
+// Canviar l'import, les unitats o el mode és una operació nova: necessita una clau d'idempotència nova
+function clearMessages() {
+  fieldServerError.value = ''
   serverError.value = ''
   idempotencyKey.value = null
+}
+
+function changeMode(value) {
+  mode.value = value
+  submitted.value = false
+  clearMessages()
 }
 
 // --- PIN -----------------------------------------------------------------------------------------------------
@@ -88,22 +125,28 @@ const idempotencyKey = ref(null)
 // Amb el mercat tancat, l'ordre queda pendent i el diàleg del PIN ho avisa
 const marketClosed = computed(() => props.asset.market_open === false)
 
+// Unitats de l'ordre per al resultat: en Import, l'estimació (el resultat mostra les que retorna el backend)
+const orderUnits = computed(() => (quote.value ? unitsToText(quote.value.units) : null))
+
 function continueToPin() {
   submitted.value = true
-  unitsServerError.value = ''
+  fieldServerError.value = ''
   serverError.value = ''
-  if (unitsFieldError.value || insufficientMessage.value) return
+  if (fieldError.value || insufficientMessage.value || !quote.value) return
   idempotencyKey.value ??= crypto.randomUUID()
   pinOpen.value = true
 }
 
-// Cancel·lar no executa res i el formulari conserva les unitats
+// Cancel·lar no executa res i el formulari conserva el que s'havia escrit
 function cancelPin() {
   pinOpen.value = false
 }
 
-// El diàleg la crida amb el PIN escrit
-const buy = (pin) => account.buy(props.asset.id, units.value, pin, idempotencyKey.value)
+// El diàleg la crida amb el PIN escrit. L'import o les unitats van com a text, perquè el backend els llegeixi exactes
+function buy(pin) {
+  const size = byAmount.value ? { amount: amountText(amountCents.value) } : { units: unitsToText(units.value) }
+  return account.buy(props.asset.id, size, pin, idempotencyKey.value)
+}
 
 // El saldo nou (o el reservat, si l'ordre ha quedat pendent) i la posició ja són al store. La targeta es tanca quan
 // l'usuari tanca el resultat
@@ -113,7 +156,8 @@ function onBought() {
   emit('close')
 }
 
-// Els errors que no són del PIN tanquen el diàleg i es mostren a la targeta
+// Els errors que no són del PIN tanquen el diàleg i es mostren a la targeta. Els 422 del backend ja porten el text
+// per a l'usuari (import mínim, decimals); si no, el genèric del mode
 function showBuyError(e) {
   pinOpen.value = false
   const message = e instanceof ApiError ? e.message : ''
@@ -122,7 +166,8 @@ function showBuyError(e) {
     serverError.value = message
     account.fetchBalance()
   } else if (e instanceof ApiError && e.status === 422) {
-    unitsServerError.value = UNITS_FORMAT_ERROR
+    const fallback = byAmount.value ? AMOUNT_FORMAT_ERROR : UNITS_FORMAT_ERROR
+    fieldServerError.value = message && message !== 'Error del servidor' ? message : fallback
   } else if (e instanceof ApiError && [403, 404].includes(e.status)) {
     serverError.value = message
   } else {
@@ -166,25 +211,63 @@ function showBuyError(e) {
       data-test="buy-units-form"
       @submit.prevent="continueToPin"
     >
+      <UiRadioGroup
+        :model-value="mode"
+        variant="segmented"
+        :name="modeName"
+        label="Comprar per"
+        :options="ORDER_MODE_OPTIONS"
+        data-test="buy-mode"
+        @update:model-value="changeMode"
+      />
+
       <UiInput
+        v-if="byAmount"
+        v-model="amountInput"
+        label="Import a invertir"
+        inputmode="decimal"
+        placeholder="0,00"
+        :hint="amountHint"
+        :error="fieldError"
+        data-test="buy-amount"
+        @update:model-value="clearMessages"
+      >
+        <template #trailing>
+          €
+        </template>
+      </UiInput>
+      <UiInput
+        v-else
         v-model="unitsInput"
         label="Unitats"
-        inputmode="numeric"
+        inputmode="decimal"
         placeholder="0"
-        hint="Només unitats enteres."
-        :error="unitsFieldError"
+        hint="Fins a 8 decimals."
+        :error="fieldError"
         data-test="buy-units"
-        @update:model-value="clearUnitsMessages"
+        @update:model-value="clearMessages"
       />
 
       <dl
-        v-if="quote"
+        v-if="quote && !fieldError"
         class="buy__summary"
         aria-live="polite"
         data-test="buy-summary"
       >
+        <div
+          v-if="byAmount"
+          class="buy__row"
+        >
+          <dt>Unitats resultants</dt>
+          <dd
+            class="tabular"
+            data-test="buy-result-units"
+          >
+            {{ formatUnits(quote.units) }} {{ asset.ticker }}
+          </dd>
+        </div>
         <div class="buy__row">
-          <dt>Cost ({{ unitsText(units) }})</dt>
+          <dt>{{ byAmount ? 'Import' : `Import (${unitsLabel(quote.units)})` }}</dt>
           <dd
             class="tabular"
             data-test="buy-cost"
@@ -254,7 +337,7 @@ function showBuyError(e) {
     <OrderPinDialog
       :open="pinOpen"
       side="compra"
-      :units="units"
+      :units="orderUnits"
       :ticker="asset.ticker"
       :confirm="buy"
       @cancel="cancelPin"
@@ -262,7 +345,7 @@ function showBuyError(e) {
       @error="showBuyError"
     >
       <template v-if="quote">
-        {{ unitsText(units) }} de {{ asset.ticker }} per
+        {{ byAmount ? '≈ ' : '' }}{{ unitsLabel(quote.units) }} de {{ asset.ticker }} per
         <span class="tabular">{{ format(quote.total) }}</span>
       </template>
       <template
@@ -320,6 +403,8 @@ function showBuyError(e) {
 }
 .buy__row dd {
   margin: 0;
+  /* Unes unitats amb 8 decimals i el ticker no es parteixen en dues línies */
+  white-space: nowrap;
 }
 .buy__row--total {
   padding-top: var(--tub-space-2);
