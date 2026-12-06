@@ -15,6 +15,9 @@ export const PRICE_RANGE_TABS = [
   { value: '1A', label: '1A' },
 ]
 
+// Nom llarg de cada rang per al lector de pantalla
+export const PRICE_RANGE_NAMES = { '1D': '1 dia', '1S': '1 setmana', '1M': '1 mes', '1A': '1 any' }
+
 export function assetPricesPath(ticker, range) {
   return `/assets/${encodeURIComponent(ticker)}/prices?range=${encodeURIComponent(range)}`
 }
