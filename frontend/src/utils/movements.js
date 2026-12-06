@@ -22,6 +22,22 @@ export const MOVEMENT_TYPE_OPTIONS = [
 
 export const movementTypeLabel = (type) => MOVEMENT_TYPE_LABELS[type] ?? type
 
+// Filtre "Estat" (US7.2): els estats d'una compra o venda. El backend en filtrar per estat només retorna ordres
+export const MOVEMENT_STATUS_OPTIONS = [
+  { value: ALL_MOVEMENT_TYPES, label: 'Tots' },
+  { value: 'executada', label: 'Executada' },
+  { value: 'pendent', label: 'Pendent' },
+  { value: 'cancellada', label: 'Cancel·lada' },
+  { value: 'rebutjada', label: 'Rebutjada' },
+]
+
+// Filtre "Actiu" (US7.2): "Tots" i els actius de GET /orders/assets ([{ asset_id, ticker, name }], ordenats pel
+// nom), com "Apple (AAPL)". El valor és l'id en text perquè el select treballa amb text
+export const movementAssetOptions = (assets) => [
+  { value: ALL_MOVEMENT_TYPES, label: 'Tots' },
+  ...(assets ?? []).map((asset) => ({ value: String(asset.asset_id), label: `${asset.name} (${asset.ticker})` })),
+]
+
 // Estat d'una compra o venda de l'historial (US6.6): 'executada', 'pendent', 'rebutjada' o 'cancellada' (US6.7). Els
 // ingressos i les retirades no en tenen (la columna "Estat" queda buida), encara que el backend els marqui com a
 // executats
