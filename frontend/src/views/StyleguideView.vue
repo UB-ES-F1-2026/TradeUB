@@ -26,6 +26,12 @@ const choiceOptions = [
   { id: 'mitja', label: 'Conec el funcionament bàsic' },
   { id: 'alt', label: 'Entenc bé els riscos' },
 ]
+// Variant segmentada (US14.1): el selector Import (€) / Unitats de la compra i la venda
+const orderMode = ref('amount')
+const orderModeOptions = [
+  { id: 'amount', label: 'Import (€)' },
+  { id: 'units', label: 'Unitats' },
+]
 // Targetes d'exemple del carrusel (US17.1): els avisos de debò surten dels preus a Actius (#197)
 const feedItems = [
   { id: 1, ticker: 'NVDA', title: 'NVIDIA puja un 2,83 %', trend: 'success' },
@@ -219,6 +225,17 @@ const groups = [
           name="sg-choice"
           label="Coneixement sobre accions i ETFs"
           :options="choiceOptions"
+          class="sg__radio"
+        />
+        <p class="sg__card-sub">
+          Selector segmentat (<code>UiRadioGroup variant="segmented"</code>)
+        </p>
+        <UiRadioGroup
+          v-model="orderMode"
+          variant="segmented"
+          name="sg-order-mode"
+          label="Comprar per"
+          :options="orderModeOptions"
           class="sg__radio"
         />
         <UiButton

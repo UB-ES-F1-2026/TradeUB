@@ -10,7 +10,6 @@ import {
   formatOrderPrice,
   isCancellable,
   isOrderOutdated,
-  formatUnits,
   orderDetail,
   orderResult,
   orderSideLabel,
@@ -45,11 +44,6 @@ describe('utils/orders', () => {
     expect(orderSideLabel('compra')).toBe('Compra')
     expect(orderSideLabel('venda')).toBe('Venda')
     expect(orderStatusLabel('executada')).toBe('Executada')
-  })
-
-  it('mostra les unitats sense els zeros de numeric', () => {
-    expect(formatUnits('3.00000000')).toBe('3')
-    expect(formatUnits('1200')).toBe('1.200')
   })
 
   it('mostra el preu amb dos decimals com a mínim i els que calguin fins a sis', () => {
@@ -229,6 +223,16 @@ describe('orderResult', () => {
     expect(plain(result.headline)).toBe('+180.499,90 €')
     expect(rows(result).commission).toBe('Comissió: −1,00 €')
     expect(rows(result).total).toBe('Import net abonat: 180.499,90 €')
+  })
+
+  it('una compra per import mostra les unitats que retorna el backend (order_units), no les estimades (#218)', () => {
+    const result = orderResult('compra', '0.23489617', 'AAPL', {
+      status: 'executada', price: '212.900000', order_units: '0.23485204', units: '1.23485204', cost: '50.00',
+      commission: '0.50', total: '50.50',
+    })
+
+    expect(result.concept).toBe('Compra de 0,23485204 AAPL')
+    expect(rows(result).units).toBe('Unitats: 0,23485204 AAPL')
   })
 
   it("una ordre pendent mostra l'import aproximat, el preu i el total estimats", () => {

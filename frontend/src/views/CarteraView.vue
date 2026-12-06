@@ -18,6 +18,7 @@ import {
   marketValue,
   sortByMarketValue,
 } from '../utils/portfolio'
+import { formatUnits } from '../utils/units'
 
 // La Cartera només està disponible amb la identitat verificada i els termes acceptats (US2.4).
 // El backend també ho comprova a GET /account/positions
@@ -207,7 +208,7 @@ const rows = computed(() =>
                   class="positions__num positions__units tabular"
                   data-test="position-units"
                 >
-                  <span class="positions__label">Unitats </span>{{ row.units }}
+                  <span class="positions__label">Unitats </span>{{ formatUnits(row.units) }}
                 </td>
                 <td
                   class="positions__num positions__avg tabular"

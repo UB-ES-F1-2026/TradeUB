@@ -19,7 +19,8 @@ export const useAccountStore = defineStore('account', () => {
     const error = ref('');
     // IBAN vinculat per a les retirades (US3.3), sempre emmascarat: el backend no retorna mai el complet
     const ibanMasked = ref(null);
-    // Posicions de l'usuari (US6.2): unitats enteres per id d'actiu. Un actiu sense posició no hi és
+    // Posicions de l'usuari (US6.2): unitats per id d'actiu, amb fins a 8 decimals (US14.1). Un actiu sense posició no
+    // hi és
     const positions = ref({});
     // Unitats lliures de cada posició (US6.6): les de la posició menys les de les vendes pendents. Només es poden
     // vendre aquestes
@@ -119,13 +120,14 @@ export const useAccountStore = defineStore('account', () => {
     // resposta perduda no fa comprar ni vendre dues vegades
     const orderHeaders = (pin, idempotencyKey) => ({ 'X-PIN': pin, 'Idempotency-Key': idempotencyKey });
 
-    // Compra unitats d'un actiu (US6.1). El backend cobra el cost amb el preu del motor i retorna el saldo nou, les
-    // unitats de la posició i el que s'ha cobrat (cost, commission i total). Amb el mercat tancat (US6.6) l'ordre
-    // queda pendent: el saldo no canvia, però una part passa a reservada, així que es torna a llegir. Si falla,
-    // llança l'ApiError i el saldo no canvia
-    const buy = async (assetId, units, pin, idempotencyKey) => {
+    // Compra d'un actiu (US6.1). `size` és { units } o { amount } (US14.1), com a text ("0.0125", "50.00") perquè el
+    // backend el llegeixi exacte. El backend cobra el cost amb el preu del motor i retorna el saldo nou, les unitats de
+    // la posició, les de l'ordre (order_units) i el que s'ha cobrat (cost, commission i total). Amb el mercat tancat
+    // (US6.6) l'ordre queda pendent: el saldo no canvia, però una part passa a reservada, així que es torna a llegir.
+    // Si falla, llança l'ApiError i el saldo no canvia
+    const buy = async (assetId, size, pin, idempotencyKey) => {
         const data = await apiPost(
-            '/orders/buy', { asset_id: assetId, units }, orderHeaders(pin, idempotencyKey)
+            '/orders/buy', { asset_id: assetId, ...size }, orderHeaders(pin, idempotencyKey)
         );
         balance.value = Number(data.balance);
         setPosition(assetId, Number(data.units));
@@ -144,14 +146,15 @@ export const useAccountStore = defineStore('account', () => {
         );
     };
 
-    // Ven unitats d'una posició (US6.2). El backend ingressa l'import net amb el preu del motor i retorna el saldo
-    // nou i l'import (amount, commission i net). Amb el mercat tancat (US6.6) l'ordre queda pendent: el saldo i la
+    // Ven unitats d'una posició (US6.2). `size` és { units } o { amount } (US14.1), com a la compra. El backend
+    // ingressa l'import net amb el preu del motor i retorna el saldo nou, les unitats venudes (order_units) i l'import
+    // (amount, commission i net). Amb el mercat tancat (US6.6) l'ordre queda pendent: el saldo i la
     // posició no canvien, però les unitats deixen de ser lliures. En tots dos casos es tornen a llegir les
     // posicions; si aquesta lectura falla, la venda ja s'ha fet i no es llança cap error. Si la venda falla, llança
     // l'ApiError i ni el saldo ni la posició canvien
-    const sell = async (assetId, units, pin, idempotencyKey) => {
+    const sell = async (assetId, size, pin, idempotencyKey) => {
         const data = await apiPost(
-            '/orders/sell', { asset_id: assetId, units }, orderHeaders(pin, idempotencyKey)
+            '/orders/sell', { asset_id: assetId, ...size }, orderHeaders(pin, idempotencyKey)
         );
         balance.value = Number(data.balance);
         error.value = '';

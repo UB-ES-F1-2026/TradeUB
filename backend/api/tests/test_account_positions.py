@@ -96,7 +96,8 @@ def test_unverified_user_returns_403(client, make_token, fake_profile):
 @pytest.mark.usefixtures("verified")
 def test_returns_positions_with_asset_data_and_price(client, make_token, fake_tables, quotes):
     """Cada posició porta l'actiu, el preu mitjà, el preu de asset_quotes i les
-    unitats lliures. Sense vendes pendents, totes les unitats són lliures."""
+    unitats lliures, i les unitats com a text (US14.1). Sense vendes pendents,
+    totes les unitats són lliures."""
     fake_db = fake_tables(
         {
             "positions": [
@@ -113,9 +114,9 @@ def test_returns_positions_with_asset_data_and_price(client, make_token, fake_ta
 
     assert response.status_code == 200
     assert response.json() == [
-        {"asset_id": 7, "units": 3, "available_units": 3, "avg_price": "150.5",
+        {"asset_id": 7, "units": "3", "available_units": "3", "avg_price": "150.5",
          "name": "Apple Inc.", "ticker": "AAPL", "type": "accio", "price": "182.4"},
-        {"asset_id": 12, "units": 10, "available_units": 10, "avg_price": "90.123456",
+        {"asset_id": 12, "units": "10", "available_units": "10", "avg_price": "90.123456",
          "name": "iShares Core MSCI World", "ticker": "IWDA", "type": "etf",
          "price": "95.10"},
     ]
@@ -150,8 +151,34 @@ def test_pending_sells_take_units_out_of_the_available_ones(
     body = client.get(ENDPOINT, headers={"Authorization": f"Bearer {token}"}).json()
 
     assert [(p["asset_id"], p["units"], p["available_units"]) for p in body] == [
-        (7, 5, 2),
-        (12, 2, 2),
+        (7, "5", "2"),
+        (12, "2", "2"),
+    ]
+
+
+@pytest.mark.usefixtures("verified")
+def test_fractional_units_are_exact_text(client, make_token, fake_tables, quotes):
+    """Fraccions (US14.1): text exacte i sense zeros sobrants. PostgREST pot
+    retornar 0.00000001 com un número, que Python llegeix com el float 1e-08."""
+    fake_tables(
+        {
+            "positions": [
+                {"asset_id": 7, "units": "0.00055555", "avg_price": "90000"},
+                {"asset_id": 12, "units": 0.00000001, "avg_price": "95"},
+            ],
+            "orders": [
+                {"side": "venda", "asset_id": 7, "units": "0.00010000", "reserved_amount": None},
+            ],
+        }
+    )
+    quotes(rows=QUOTES)
+
+    token = make_token(sub=SUBJECT)
+    body = client.get(ENDPOINT, headers={"Authorization": f"Bearer {token}"}).json()
+
+    assert [(p["asset_id"], p["units"], p["available_units"]) for p in body] == [
+        (7, "0.00055555", "0.00045555"),
+        (12, "0.00000001", "0.00000001"),
     ]
 
 
