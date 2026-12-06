@@ -5,7 +5,7 @@ import { UiBadge } from './ui'
 // detall de l'operació (US6.5) i el resultat que es mostra just després de confirmar-la (US6.3)
 defineProps({
   // orderDetail() o orderResult() de utils/orders: headline, trend, concept, status, statusVariant i groups, cada un
-  // amb key, title (opcional) i rows ({ key, label, value, numeric, strong })
+  // amb key, title (opcional) i rows ({ key, label, value, numeric, strong, trend })
   receipt: { type: Object, required: true },
 })
 </script>
@@ -62,7 +62,7 @@ defineProps({
           </dt>
           <dd
             class="order__value"
-            :class="{ tabular: row.numeric }"
+            :class="[{ tabular: row.numeric }, row.trend && `order__value--${row.trend}`]"
           >
             {{ row.value }}
           </dd>
@@ -133,6 +133,13 @@ defineProps({
   margin: 0;
   text-align: right;
   color: var(--tub-text);
+}
+/* Fila amb signe, com el guany o la pèrdua d'una venda (US8.8) */
+.order__value--up {
+  color: var(--tub-green-dark);
+}
+.order__value--down {
+  color: var(--tub-danger-text);
 }
 .order__row--strong .order__label,
 .order__row--strong .order__value {
