@@ -17,6 +17,9 @@ create table if not exists auth.users (
     id uuid primary key default gen_random_uuid()
 );
 
+-- El trigger de l'avís de canvi de contrasenya (US11.1) la vigila
+alter table auth.users add column if not exists encrypted_password text;
+
 create or replace function auth.uid() returns uuid
 language sql stable
 as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
