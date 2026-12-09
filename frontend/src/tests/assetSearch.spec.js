@@ -52,6 +52,7 @@ describe('AssetSearch', () => {
     vi.clearAllMocks()
     vi.useFakeTimers()
     setActivePinia(createPinia())
+    localStorage.clear()
   })
 
   afterEach(() => {
@@ -387,6 +388,86 @@ describe('AssetSearch', () => {
 
       expect(wrapper.find('[data-test="featured-title"]').exists()).toBe(false)
       expect(tickers(wrapper)).toEqual(['ETH'])
+    })
+  })
+
+  describe('cerques recents (US5.4)', () => {
+    const recent = (wrapper) => wrapper.findAll('[data-test="recent-search"]').map((b) => b.text())
+
+    async function confirm(wrapper, text) {
+      await typeAndWait(wrapper, text)
+      await wrapper.get('[data-test="asset-search"]').trigger('keydown', { key: 'Enter' })
+    }
+
+    it('sense cap cerca desada no mostra la secció', async () => {
+      apiGet.mockResolvedValue([APPLE])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.find('[data-test="recent-searches"]').exists()).toBe(false)
+    })
+
+    it('desa les cerques confirmades i les mostra amb el camp buit, a sobre dels destacats', async () => {
+      apiGet.mockResolvedValue([APPLE])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      await confirm(wrapper, 'apple')
+      // Escriure sense confirmar no desa res
+      await typeAndWait(wrapper, 'tesla')
+      expect(wrapper.find('[data-test="recent-searches"]').exists()).toBe(false)
+      await typeAndWait(wrapper, '')
+
+      expect(recent(wrapper)).toEqual(['apple'])
+      expect(wrapper.find('[data-test="featured-title"]').exists()).toBe(true)
+      expect(JSON.parse(localStorage.getItem('tradeub.recentSearches'))).toEqual(['apple'])
+    })
+
+    it("en obrir-se recupera l'historial del dispositiu", async () => {
+      localStorage.setItem('tradeub.recentSearches', JSON.stringify(['btc', 'apple']))
+      apiGet.mockResolvedValue([])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(recent(wrapper)).toEqual(['btc', 'apple'])
+    })
+
+    it('si el que hi ha desat no és una llista, no mostra cap historial', async () => {
+      localStorage.setItem('tradeub.recentSearches', '{malmès')
+      apiGet.mockResolvedValue([])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.find('[data-test="recent-searches"]').exists()).toBe(false)
+    })
+
+    it('en clicar-ne una repeteix la cerca a la pestanya activa i la puja al principi', async () => {
+      localStorage.setItem('tradeub.recentSearches', JSON.stringify(['btc', 'apple']))
+      apiGet.mockResolvedValue([APPLE, BTC])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+      await wrapper.findAll('[role="tab"]').find((t) => t.text() === 'Accions').trigger('click')
+
+      await wrapper.findAll('[data-test="recent-search"]')[1].trigger('click')
+      await vi.advanceTimersByTimeAsync(SEARCH_DELAY_MS)
+      await flushPromises()
+
+      expect(wrapper.get('[data-test="asset-search"]').element.value).toBe('apple')
+      expect(apiGet).toHaveBeenLastCalledWith('/assets?q=apple')
+      expect(wrapper.findAll('.assets__ticker').map((t) => t.text())).toEqual(['AAPL'])
+      expect(JSON.parse(localStorage.getItem('tradeub.recentSearches'))).toEqual(['apple', 'btc'])
+    })
+
+    it("«Esborra l'historial» les elimina totes", async () => {
+      localStorage.setItem('tradeub.recentSearches', JSON.stringify(['btc', 'apple']))
+      apiGet.mockResolvedValue([])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      await wrapper.get('[data-test="clear-recent-searches"]').trigger('click')
+
+      expect(wrapper.find('[data-test="recent-searches"]').exists()).toBe(false)
+      expect(localStorage.getItem('tradeub.recentSearches')).toBeNull()
     })
   })
 })
