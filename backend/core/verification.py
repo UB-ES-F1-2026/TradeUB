@@ -63,9 +63,8 @@ def is_identity_verified(profile: dict, now: datetime | None = None) -> bool:
 
 def has_accepted_current_terms(profile: dict) -> bool:
     """Indica si l'usuari ha acceptat la versió vigent dels termes."""
-    return (
-        profile.get("termes_versio") == TERMS_VERSION
-        and bool(profile.get("termes_acceptats_at"))
+    return profile.get("termes_versio") == TERMS_VERSION and bool(
+        profile.get("termes_acceptats_at")
     )
 
 

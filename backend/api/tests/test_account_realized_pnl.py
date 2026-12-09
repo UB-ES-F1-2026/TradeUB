@@ -57,7 +57,9 @@ def fake_orders():
 
 
 def get(client, make_token):
-    return client.get(ENDPOINT, headers={"Authorization": f"Bearer {make_token(sub=SUBJECT)}"})
+    return client.get(
+        ENDPOINT, headers={"Authorization": f"Bearer {make_token(sub=SUBJECT)}"}
+    )
 
 
 def test_unverified_user_returns_403(client, make_token, fake_profile):
@@ -65,11 +67,15 @@ def test_unverified_user_returns_403(client, make_token, fake_profile):
     assert get(client, make_token).status_code == 403
 
 
-def test_sums_each_sale_after_rounding_without_reading_positions(client, make_token, fake_orders):
-    fake = fake_orders(rows=[
-        {"total": "121.005", "avg_price_at_execution": "100.00", "units": "1"},
-        {"total": "98.994", "avg_price_at_execution": "100.00", "units": "1"},
-    ])
+def test_sums_each_sale_after_rounding_without_reading_positions(
+    client, make_token, fake_orders
+):
+    fake = fake_orders(
+        rows=[
+            {"total": "121.005", "avg_price_at_execution": "100.00", "units": "1"},
+            {"total": "98.994", "avg_price_at_execution": "100.00", "units": "1"},
+        ]
+    )
 
     response = get(client, make_token)
 
