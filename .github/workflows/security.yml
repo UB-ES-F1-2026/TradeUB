@@ -50,7 +50,7 @@ jobs:
 
       # CLI en Docker: l'acció oficial demana llicència per a organitzacions
       - name: Buscar secrets a l'historial
-        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --no-banner
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --no-banner --verbose
 
   dependencies:
     name: Dependències - Vulnerabilitats
