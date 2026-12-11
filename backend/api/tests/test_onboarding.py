@@ -60,11 +60,15 @@ def test_users_me_returns_onboarding_status(client, make_token, fake_profile):
 
     assert response.status_code == 200
     assert response.json()["onboarding"] == {
-        "steps": [{"id": step_id, "status": STATUS_PENDING} for step_id in EXPECTED_STEP_IDS]
+        "steps": [
+            {"id": step_id, "status": STATUS_PENDING} for step_id in EXPECTED_STEP_IDS
+        ]
     }
 
 
-def test_users_me_returns_onboarding_status_without_row(client, make_token, fake_profile):
+def test_users_me_returns_onboarding_status_without_row(
+    client, make_token, fake_profile
+):
     """Sense fila a profiles, els passos també surten pendents."""
     fake_profile(rows=[])
 
@@ -149,7 +153,9 @@ def test_questionnaire_completed_with_saved_profile(investor_profile):
 
 
 @pytest.mark.parametrize(
-    "value", [None, "", "expert", "Principiant"], ids=["null", "empty", "unknown", "case"]
+    "value",
+    [None, "", "expert", "Principiant"],
+    ids=["null", "empty", "unknown", "case"],
 )
 def test_questionnaire_pending_without_valid_profile(value):
     """Un perfil buit o que el càlcul no pot assignar deixa el pas pendent."""

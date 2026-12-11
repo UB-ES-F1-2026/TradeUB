@@ -33,7 +33,6 @@ def load_current_function() -> str:
     raise AssertionError("No migration defines buy_asset")
 
 
-
 def load_current_execution() -> str:
     """Latest code that executes the buy at once: apply_buy since #203 (US6.6),
     which buy_asset and the opening execution share; before, buy_asset itself."""
@@ -47,6 +46,7 @@ def load_current_execution() -> str:
         if FUNCTION_START in sql:
             return load_current_function()
     raise AssertionError("No migration executes the buy")
+
 
 def test_units_admit_up_to_eight_decimals():
     # US14.1 (#217) drops the whole-units constraint of #126

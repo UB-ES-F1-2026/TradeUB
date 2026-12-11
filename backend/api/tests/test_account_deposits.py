@@ -85,7 +85,13 @@ def test_deposit_ignores_user_id_from_body(client, auth, verified, fake_admin):
 
 @pytest.mark.parametrize(
     ("amount", "sent"),
-    [(1, "1"), ("1.00", "1.00"), (10000, "10000"), ("9999.99", "9999.99"), (0.1 + 1, "1.1")],
+    [
+        (1, "1"),
+        ("1.00", "1.00"),
+        (10000, "10000"),
+        ("9999.99", "9999.99"),
+        (0.1 + 1, "1.1"),
+    ],
     ids=["minimum", "minimum-decimals", "maximum", "below-maximum", "json-float"],
 )
 def test_deposit_accepts_amounts_within_limits(

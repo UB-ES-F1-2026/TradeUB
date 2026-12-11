@@ -169,22 +169,23 @@ def test_patch_updates_editable_personal_data(client, auth_headers, fake_admin):
 def test_patch_rejects_explicit_null(client, auth_headers, fake_admin):
     admin = fake_admin(rows=[COMPLETE_PROFILE])
 
-    response = client.patch(
-        ENDPOINT, json={"nom": None}, headers=auth_headers
-    )
+    response = client.patch(ENDPOINT, json={"nom": None}, headers=auth_headers)
 
     assert response.status_code == 422
     assert admin.update_data is None
 
 
-@pytest.mark.parametrize("field", [
-    "nom",
-    "cognoms",
-    "telefon",
-    "carrer",
-    "codi_postal",
-    "poblacio",
-])
+@pytest.mark.parametrize(
+    "field",
+    [
+        "nom",
+        "cognoms",
+        "telefon",
+        "carrer",
+        "codi_postal",
+        "poblacio",
+    ],
+)
 @pytest.mark.parametrize("value", ["", "   "], ids=["empty", "spaces"])
 def test_patch_rejects_empty_editable_fields(
     client, auth_headers, fake_admin, field, value

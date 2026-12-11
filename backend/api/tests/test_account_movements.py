@@ -307,7 +307,12 @@ def test_orders_without_movement_have_status_and_no_balance(
     estimat com a import i sense saldo resultant."""
     units = "2.00000000" if movement_type == "compra" else "1.00000000"
     row = order_movement(
-        movement_type, units, id=ORDER_ID, status=status, amount=amount, balance_after=None
+        movement_type,
+        units,
+        id=ORDER_ID,
+        status=status,
+        amount=amount,
+        balance_after=None,
     )
     fake_movements(rows=[row])
 

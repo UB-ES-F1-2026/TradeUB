@@ -136,12 +136,18 @@ def list_positions(
             .execute()
         ).data
         quotes = (
-            admin.table("asset_quotes")
-            .select("id, name, ticker, type, price")
-            .in_("id", [row["asset_id"] for row in positions])
-            .execute()
-        ).data if positions else []
-        _, pending_units = pending_reservations(db, user["sub"]) if positions else (None, {})
+            (
+                admin.table("asset_quotes")
+                .select("id, name, ticker, type, price")
+                .in_("id", [row["asset_id"] for row in positions])
+                .execute()
+            ).data
+            if positions
+            else []
+        )
+        _, pending_units = (
+            pending_reservations(db, user["sub"]) if positions else (None, {})
+        )
     except PostgrestAPIError as e:
         raise HTTPException(
             status_code=500, detail="No s'han pogut recuperar les posicions"
@@ -162,7 +168,9 @@ def list_positions(
             {
                 "asset_id": row["asset_id"],
                 "units": units_text(units),
-                "available_units": units_text(units - pending_units.get(row["asset_id"], 0)),
+                "available_units": units_text(
+                    units - pending_units.get(row["asset_id"], 0)
+                ),
                 "avg_price": str(Decimal(str(row["avg_price"]))),
                 "name": quote["name"],
                 "ticker": quote["ticker"],
@@ -227,7 +235,9 @@ def create_deposit(
 MIN_WITHDRAWAL = Decimal(1)
 MIN_WITHDRAWAL_ERROR = "L'import mínim de retirada és d'1 €."
 NO_IBAN_ERROR = "Cal vincular un IBAN per retirar diners."
-INSUFFICIENT_BALANCE_ERROR = "Saldo insuficient. Et falten {missing} € per completar l'operació"
+INSUFFICIENT_BALANCE_ERROR = (
+    "Saldo insuficient. Et falten {missing} € per completar l'operació"
+)
 WITHDRAWAL_ERROR = "No s'ha pogut processar la retirada. El teu saldo no ha canviat."
 
 
@@ -321,9 +331,7 @@ MOVEMENTS_PAGE_SIZE = 20
 # amb la seva ordre (US6.5) i les ordres que encara no tenen moviment, pendents
 # o rebutjades (US6.6)
 MOVEMENTS_VIEW = "account_history"
-MOVEMENTS_COLUMNS = (
-    "id, created_at, type, amount, balance_after, iban_masked, order_id, asset_id, status, units, ticker"
-)
+MOVEMENTS_COLUMNS = "id, created_at, type, amount, balance_after, iban_masked, order_id, asset_id, status, units, ticker"
 
 
 def movement_concept(row: dict) -> str:
@@ -356,9 +364,8 @@ def list_movements(
         None, alias="type"
     ),
     asset_id: int | None = Query(None, gt=0),
-    movement_status: Literal["executada", "pendent", "cancellada", "rebutjada"] | None = Query(
-        None, alias="status"
-    ),
+    movement_status: Literal["executada", "pendent", "cancellada", "rebutjada"]
+    | None = Query(None, alias="status"),
     limit: int = Query(MOVEMENTS_PAGE_SIZE, ge=1, le=100),
     offset: int = Query(0, ge=0),
     user=Depends(require_verified_user),
@@ -392,9 +399,7 @@ def list_movements(
     # Una sola consulta a la vista, que ja porta l'ordre i el ticker de cada
     # fila. Amb el client de l'usuari: la vista aplica el RLS de cada taula.
     query = (
-        db.table(MOVEMENTS_VIEW)
-        .select(MOVEMENTS_COLUMNS)
-        .eq("user_id", user["sub"])
+        db.table(MOVEMENTS_VIEW).select(MOVEMENTS_COLUMNS).eq("user_id", user["sub"])
     )
     # shortcut: les dates es tallen a mitjanit UTC, no a l'hora de Madrid;
     # un moviment entre les 00:00 i la 01:00/02:00 local cau al dia anterior.

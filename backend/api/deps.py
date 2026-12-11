@@ -185,8 +185,7 @@ def _pin_locked_message(retry_after_seconds: int) -> str:
     minutes = math.ceil(retry_after_seconds / 60)
     unit = "minut" if minutes == 1 else "minuts"
     return (
-        "Has superat el nombre d'intents. "
-        f"Torna-ho a provar d'aquí a {minutes} {unit}."
+        f"Has superat el nombre d'intents. Torna-ho a provar d'aquí a {minutes} {unit}."
     )
 
 
