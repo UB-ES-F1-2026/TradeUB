@@ -39,9 +39,10 @@ export const QUOTE_UNAVAILABLE = 'No disponible'
 
 const isMissing = (value) => value === null || value === undefined || value === ''
 
-// Preu de l'actiu en euros, amb dos decimals (US5.3, US5.6): 212.4 → "212,40 €"
-export function formatPrice(price) {
-  return isMissing(price) ? QUOTE_UNAVAILABLE : formatCurrency(Number(price))
+// Preu de l'actiu en euros, amb dos decimals (US5.3, US5.6): 212.4 → "212,40 €". Els destacats (US5.5) diuen
+// "Preu no disponible" quan falta
+export function formatPrice(price, unavailable = QUOTE_UNAVAILABLE) {
+  return isMissing(price) ? unavailable : formatCurrency(Number(price))
 }
 
 // Les hores dels preus són les del mercat (hora de Madrid), sigui on sigui l'usuari
@@ -96,4 +97,17 @@ export function dailyChangeTrend(pct) {
 export function assetsSearchPath(text) {
   const query = (text ?? '').trim()
   return query.length >= MIN_QUERY_LENGTH ? `/assets?q=${encodeURIComponent(query)}` : '/assets'
+}
+
+// Actius destacats amb el cercador buit (US5.5). La selecció i l'ordre són d'aquesta llista; els actius surten del
+// catàleg de GET /assets. N'hi ha més de 10 perquè cada pestanya de tipus en tingui
+export const FEATURED_TICKERS = ['AAPL', 'NVDA', 'BTC', 'MSFT', 'EUNL', 'TSLA', 'ETH', 'SXR8', 'ITX', 'SAN', 'AMZN', 'VWRL', 'SOL', 'SXRV', 'IBE']
+export const MAX_FEATURED = 10
+// Text literal del criteri de la US5.5
+export const FEATURED_PRICE_UNAVAILABLE = 'Preu no disponible'
+
+// Els destacats que hi ha a la llista d'actius, en l'ordre de tickers i com a màxim 10
+export function featuredAssets(assets, tickers) {
+  const byTicker = new Map(assets.map((asset) => [asset.ticker, asset]))
+  return tickers.flatMap((ticker) => byTicker.get(ticker) ?? []).slice(0, MAX_FEATURED)
 }
