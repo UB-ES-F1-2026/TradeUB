@@ -225,8 +225,10 @@ describe('Acceptació Sprint 2: ingrés i historial (US3.2 + US3.5)', () => {
       const notice = wrapper.find('[data-test="verification-required"]')
       expect(notice.text()).toContain('Compte no verificat')
       expect(wrapper.find('form').exists()).toBe(false)
-      // No es demana res del compte: l'estat de verificació ja diu que no pot operar
-      expect(fetchMock.mock.calls.every(([url]) => String(url).endsWith('/users/me'))).toBe(true)
+      // No es demana res del compte: l'estat de verificació ja diu que no pot operar.
+      // El comptador d'avisos de la barra (US11.1) sí que es demana: és per a tots els registrats
+      const permeses = ['/users/me', '/notifications/unread-count']
+      expect(fetchMock.mock.calls.every(([url]) => permeses.some((p) => String(url).endsWith(p)))).toBe(true)
 
       await notice.findAll('button').find((b) => b.text() === "Verifica't").trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/onboarding'))
