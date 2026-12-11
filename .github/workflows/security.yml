@@ -1,0 +1,80 @@
+name: Seguretat
+
+# Anàlisi estàtica de seguretat (SAST), secrets al repositori i vulnerabilitats de les dependències.
+# Es revisa també cada setmana: hi poden aparèixer vulnerabilitats noves sense que canviï el codi
+on:
+  push:
+    branches: ["main", "develop", "feature/**"]
+  pull_request:
+    branches: ["main", "develop", "feature/**"]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  codeql:
+    name: SAST - CodeQL
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: ["python", "javascript-typescript"]
+    steps:
+      - name: Obtenir el codi
+        uses: actions/checkout@v4
+
+      - name: Inicialitzar CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-extended
+
+      - name: Analitzar
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: "/language:${{ matrix.language }}"
+
+  secrets:
+    name: Secrets - Gitleaks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtenir el codi amb tot l'historial
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # CLI en Docker: l'acció oficial demana llicència per a organitzacions
+      - name: Buscar secrets a l'historial
+        run: docker run --rm -v "$PWD:/repo" ghcr.io/gitleaks/gitleaks:v8.28.0 git /repo --redact --no-banner --verbose
+
+  dependencies:
+    name: Dependències - Vulnerabilitats
+    runs-on: ubuntu-latest
+    steps:
+      - name: Obtenir el codi
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Auditar les dependències del backend
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r backend/requirements.txt
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      # Només les de producció: les de desenvolupament no arriben al navegador i les actualitza Dependabot
+      - name: Auditar les dependències del frontend
+        working-directory: ./frontend
+        run: npm audit --omit=dev --audit-level=high
