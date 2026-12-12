@@ -1,6 +1,6 @@
 -- Tests de les criptomonedes al catàleg (US5.7, #200) contra un Postgres real amb les migracions aplicades: catàleg,
--- horari de 24 hores, rellotge de segons reals, preu, cotització, compra i venda, i que els preus de les accions i
--- dels ETF no canvien. Tot va dins d'una transacció que es desfà al final. S'executa amb supabase/tests/run.sh.
+-- horari de 24 hores, rellotge de segons reals, preu (també el determinisme i el rang de la fórmula de US5.8, #295),
+-- cotització, compra i venda. Tot va dins d'una transacció que es desfà al final. S'executa amb supabase/tests/run.sh.
 --
 -- Els instants van en hora de Madrid. La setmana de referència és la del 30/11/2026 (dilluns) al 6/12/2026 (diumenge).
 
@@ -135,16 +135,21 @@ begin
     perform pg_temp.ok(v_max <= 0.10, format('preu: el rang de 24 hores no passa del 10 %% (màxim %s %%)', round(v_max * 100, 2)));
 end $$;
 
--- --- Les accions i els ETF no canvien ---
+-- --- Determinisme i preu de referència (US5.8) ---
 --
--- Preus calculats amb 20261127120000_asset_prices.sql abans d'aplicar aquesta US: si canvien, s'ha tocat la fórmula
--- o el rellotge de mercat.
+-- US5.8 (#295) va canviar la fórmula de tots els actius: els preus de referència de les accions i els ETF són a
+-- asset_prices.test.sql. El de BTC està calculat amb 20261212120000_asset_price_noise.sql: si canvia, s'ha tocat la
+-- fórmula, el rellotge de segons reals o els paràmetres de BTC.
 
 do $$
+declare
+    v_btc bigint := (select id from public.assets where ticker = 'BTC');
 begin
-    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'AAPL'), pg_temp.at('2026-12-02 11:00:00')), 219.92, 'accions: el preu d''AAPL és el mateix que abans de US5.7');
-    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'TEF'), pg_temp.at('2026-12-02 11:00:00')), 4.44, 'accions: el preu de TEF és el mateix que abans de US5.7');
-    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'EUNL'), pg_temp.at('2026-12-05 12:00:00')), 97.32, 'ETF: el preu d''EUNL en cap de setmana és el mateix que abans de US5.7');
+    perform pg_temp.is(
+        public.asset_price(v_btc, pg_temp.at('2026-12-05 12:00:00')), public.asset_price(v_btc, pg_temp.at('2026-12-05 12:00:00')),
+        'preu: el mateix instant dona el mateix preu (determinista)'
+    );
+    perform pg_temp.is(public.asset_price(v_btc, pg_temp.at('2026-12-05 12:00:00')), 81162.91, 'preu: el de BTC el dissabte és el de referència');
 end $$;
 
 -- --- Cotització actual (C3) ---
