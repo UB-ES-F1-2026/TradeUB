@@ -17,9 +17,17 @@ def order(side="compra", units="3", ticker="AAPL", rejection_reason=None):
 @pytest.mark.parametrize(
     ("kind", "side", "expected"),
     [
-        ("ordre_executada", "compra", "S'ha executat la teva ordre de compra de 3 AAPL."),
+        (
+            "ordre_executada",
+            "compra",
+            "S'ha executat la teva ordre de compra de 3 AAPL.",
+        ),
         ("ordre_executada", "venda", "S'ha executat la teva ordre de venda de 3 AAPL."),
-        ("ordre_cancellada", "compra", "S'ha cancel·lat la teva ordre de compra de 3 AAPL."),
+        (
+            "ordre_cancellada",
+            "compra",
+            "S'ha cancel·lat la teva ordre de compra de 3 AAPL.",
+        ),
         ("ordre_rebutjada", "venda", "S'ha rebutjat la teva ordre de venda de 3 AAPL."),
     ],
 )
@@ -30,7 +38,11 @@ def test_order_notifications_name_the_order(kind, side, expected):
 def test_rejected_order_adds_the_reason():
     text = notification_text(
         "ordre_rebutjada",
-        order(side="venda", units="2", rejection_reason="Unitats insuficients en el moment de l'execució."),
+        order(
+            side="venda",
+            units="2",
+            rejection_reason="Unitats insuficients en el moment de l'execució.",
+        ),
     )
 
     assert text == (
@@ -72,7 +84,12 @@ def test_security_notifications_have_fixed_text(kind, expected):
 
 def test_order_notification_without_order_has_generic_text():
     assert notification_text("ordre_executada", None) == GENERIC_ORDER_TEXT
-    assert notification_text("ordre_executada", {"side": "compra", "units": "1", "assets": None}) == GENERIC_ORDER_TEXT
+    assert (
+        notification_text(
+            "ordre_executada", {"side": "compra", "units": "1", "assets": None}
+        )
+        == GENERIC_ORDER_TEXT
+    )
 
 
 def test_unknown_kind_has_generic_text():

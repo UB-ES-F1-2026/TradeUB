@@ -145,8 +145,11 @@ begin
 end $$;
 
 -- Des del navegador (rol authenticated) l'usuari només veu els seus avisos i no en pot escriure cap
-select set_config('request.jwt.claim.role', 'authenticated', true);
-select set_config('request.jwt.claim.sub', current_setting('test.user'), true);
+do $$
+begin
+    perform set_config('request.jwt.claim.role', 'authenticated', true);
+    perform set_config('request.jwt.claim.sub', current_setting('test.user'), true);
+end $$;
 set local role authenticated;
 do $$
 declare

@@ -47,12 +47,17 @@ def test_client_can_only_read_its_own_notices():
     sql = load_sql(NOTIFICATIONS_SQL)
 
     assert "alter table public.notifications enable row level security" in sql
-    assert "revoke insert, update, delete on public.notifications from anon, authenticated" in sql
+    assert (
+        "revoke insert, update, delete on public.notifications from anon, authenticated"
+        in sql
+    )
     assert (
         "on public.notifications for select to authenticated using ((select auth.uid()) = user_id)"
         in sql
     )
-    assert not re.search(r"on public\.notifications for (insert|update|delete|all)", sql)
+    assert not re.search(
+        r"on public\.notifications for (insert|update|delete|all)", sql
+    )
 
 
 def test_order_trigger_is_deferred_until_the_order_is_resolved():
@@ -70,7 +75,9 @@ def test_order_trigger_is_deferred_until_the_order_is_resolved():
 
 def test_order_notice_only_for_the_final_status_and_once_per_order():
     sql = load_sql(NOTIFICATIONS_SQL)
-    body = re.search(r"create or replace function public\.notify_order_status\(\).*?\$\$;", sql)
+    body = re.search(
+        r"create or replace function public\.notify_order_status\(\).*?\$\$;", sql
+    )
     assert body
     body = body.group(0)
 
@@ -102,7 +109,10 @@ def test_pin_trigger_fires_only_when_an_existing_pin_changes():
         "(old.pin_hash is distinct from new.pin_hash) "
         "execute function public.notify_pin_change()"
     ) in sql
-    assert "insert into public.notifications (user_id, kind) values (new.user_id, 'pin_canviat')" in sql
+    assert (
+        "insert into public.notifications (user_id, kind) values (new.user_id, 'pin_canviat')"
+        in sql
+    )
     assert "insert" not in sql.split("create trigger")[1]
 
 
@@ -113,10 +123,15 @@ def test_trigger_functions_are_security_definer_and_not_callable_by_clients():
         (PIN_SQL, "notify_pin_change"),
     ):
         sql = load_sql(path)
-        body = re.search(rf"create or replace function public\.{function}\(\).*?\$\$;", sql)
+        body = re.search(
+            rf"create or replace function public\.{function}\(\).*?\$\$;", sql
+        )
         assert body, function
         assert "security definer set search_path = ''" in body.group(0)
-        assert f"revoke all on function public.{function}() from public, anon, authenticated" in sql
+        assert (
+            f"revoke all on function public.{function}() from public, anon, authenticated"
+            in sql
+        )
 
 
 def test_sql_runner_runs_the_table_migration_and_skips_the_pin_one():
