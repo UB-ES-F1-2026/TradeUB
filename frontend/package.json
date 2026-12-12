@@ -12,24 +12,24 @@
     "e2e": "playwright test"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.117.3",
-    "chart.js": "^4.6.2",
-    "pinia": "^4.0.3",
-    "vue": "^3.5.42",
-    "vue-router": "^5.4.0"
+    "@supabase/supabase-js": "^2.120.0",
+    "chart.js": "^4.6.3",
+    "pinia": "^4.1.0",
+    "vue": "^3.5.47",
+    "vue-router": "^5.6.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "^1.56.1",
-    "@vitejs/plugin-vue": "^6.0.8",
-    "@vitest/coverage-v8": "^5.0.5",
-    "@vue/test-utils": "^2.5.1",
-    "eslint": "^10.13.0",
-    "eslint-plugin-vue": "^10.11.1",
+    "@playwright/test": "^1.65.2",
+    "@vitejs/plugin-vue": "^6.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "@vue/test-utils": "^2.6.0",
+    "eslint": "^10.16.0",
+    "eslint-plugin-vue": "^10.13.0",
     "globals": "^17.15.0",
-    "jsdom": "^29.1.1",
-    "vite": "^8.3.0",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.2",
     "vitest": "^5.0.5"
   }
 }
