@@ -91,7 +91,7 @@ begin
     perform pg_temp.ok(v_first.at = v_buy_at, 'inici: comença a la primera ordre executada');
     perform pg_temp.is(
         v_first.value,
-        3 * public.asset_price(v_asset, v_buy_at),
+        3 * public.portfolio_history_asset_price(v_asset, v_buy_at),
         'unitats: compra posterior i venda posterior es reconstrueixen, sense pendents ni altres usuaris'
     );
 
@@ -101,7 +101,7 @@ begin
 
     perform pg_temp.is(
         v_sold.value,
-        public.asset_price(v_asset, v_sell_at),
+        public.portfolio_history_asset_price(v_asset, v_sell_at),
         'unitats: les unitats actuals es mantenen després de la venda'
     );
 
@@ -111,7 +111,7 @@ begin
     where at = v_buy_at;
     perform pg_temp.is(
         v_first.value,
-        4 * public.asset_price(v_asset, v_buy_at),
+        4 * public.portfolio_history_asset_price(v_asset, v_buy_at),
         'posició liquidada: les ordres permeten reconstruir un actiu sense posició actual'
     );
 

@@ -27,8 +27,15 @@ def test_portfolio_history_uses_security_invoker_and_rls_sources():
     assert "from public.positions as p" in sql
     assert "o.status = 'executada'" in sql
     assert "o.executed_at > series.point_at" in sql
-    assert "public.asset_price(portfolio_assets.asset_id, series.point_at)" in sql
-    assert "grant execute on function public.portfolio_history(text) to authenticated" in sql
+    assert (
+        "public.portfolio_history_asset_price(portfolio_assets.asset_id, series.point_at)"
+        in sql
+    )
+    assert "select public.asset_price(p_asset_id, p_at)" in sql
+    assert (
+        "grant execute on function public.portfolio_history(text) to authenticated"
+        in sql
+    )
 
 
 def test_migration_only_changes_function_permissions_and_definitions():
@@ -36,6 +43,11 @@ def test_migration_only_changes_function_permissions_and_definitions():
 
     assert "create table" not in sql
     assert "alter table" not in sql
-    assert "grant execute on function public.market_seconds(timestamptz) to authenticated" in sql
-    assert "grant execute on function public.crypto_seconds(timestamptz) to authenticated" in sql
-    assert "grant execute on function public.asset_price(bigint, timestamptz) to authenticated" in sql
+    assert (
+        "grant execute on function public.portfolio_history_asset_price(bigint, timestamptz)"
+        in sql
+    )
+    assert (
+        "grant execute on function public.crypto_seconds(timestamptz) to authenticated"
+        not in sql
+    )

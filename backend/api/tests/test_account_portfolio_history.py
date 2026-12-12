@@ -50,9 +50,7 @@ def test_portfolio_history_requires_authentication(client):
 
 
 @pytest.mark.usefixtures("verified")
-def test_default_range_formats_values_as_two_decimal_strings(
-    client, make_token
-):
+def test_default_range_formats_values_as_two_decimal_strings(client, make_token):
     fake = FakePortfolioClient(
         [
             {"at": "2026-12-12T10:00:00+00:00", "value": 1234.5},
@@ -61,9 +59,7 @@ def test_default_range_formats_values_as_two_decimal_strings(
     )
     install(fake)
 
-    response = client.get(
-        ENDPOINT, headers={"Authorization": f"Bearer {make_token()}"}
-    )
+    response = client.get(ENDPOINT, headers={"Authorization": f"Bearer {make_token()}"})
 
     assert response.status_code == 200
     assert response.json() == {
@@ -110,9 +106,7 @@ def test_invalid_range_is_rejected_without_database_call(client, make_token):
 def test_sql_error_returns_explicit_server_error(client, make_token):
     install(FakePortfolioClient(error=POSTGREST_ERROR))
 
-    response = client.get(
-        ENDPOINT, headers={"Authorization": f"Bearer {make_token()}"}
-    )
+    response = client.get(ENDPOINT, headers={"Authorization": f"Bearer {make_token()}"})
 
     assert response.status_code == 500
     assert response.json()["detail"] == (

@@ -61,9 +61,7 @@ def get_realized_pnl(
     return {"realized_pnl": f"{total:.2f}", "sales": len(rows)}
 
 
-@router.get(
-    "/portfolio-history", dependencies=[Depends(require_verified_user)]
-)
+@router.get("/portfolio-history", dependencies=[Depends(require_verified_user)])
 def get_portfolio_history(
     response: Response,
     range: Literal["1D", "1S", "1M", "1A"] = Query(default="1D"),

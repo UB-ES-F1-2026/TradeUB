@@ -1,5 +1,23 @@
 -- US8.6: valor històric de les posicions, sense efectiu.
 
+create or replace function public.portfolio_history_asset_price(
+    p_asset_id bigint,
+    p_at timestamptz
+)
+returns numeric
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+    select public.asset_price(p_asset_id, p_at)
+$$;
+
+revoke all on function public.portfolio_history_asset_price(bigint, timestamptz)
+    from public, anon, authenticated;
+grant execute on function public.portfolio_history_asset_price(bigint, timestamptz)
+    to authenticated, service_role;
+
 create or replace function public.portfolio_history(p_range text)
 returns table (at timestamptz, value numeric)
 language plpgsql
@@ -114,7 +132,10 @@ begin
                     case
                         when coalesce(pos.units, 0) + changes.units_delta > 0 then
                             (coalesce(pos.units, 0) + changes.units_delta)
-                            * public.asset_price(portfolio_assets.asset_id, series.point_at)
+                            * public.portfolio_history_asset_price(
+                                portfolio_assets.asset_id,
+                                series.point_at
+                            )
                         else 0::numeric
                     end
                 ),
@@ -152,9 +173,3 @@ grant execute on function public.portfolio_history(text) to authenticated, servi
 -- La RPC invocadora ha de calcular els preus i horaris amb el mateix rol i context RLS.
 revoke all on function public.market_is_open(text, timestamptz) from public, anon, authenticated;
 grant execute on function public.market_is_open(text, timestamptz) to authenticated, service_role;
-revoke all on function public.market_seconds(timestamptz) from public, anon, authenticated;
-grant execute on function public.market_seconds(timestamptz) to authenticated, service_role;
-revoke all on function public.crypto_seconds(timestamptz) from public, anon, authenticated;
-grant execute on function public.crypto_seconds(timestamptz) to authenticated, service_role;
-revoke all on function public.asset_price(bigint, timestamptz) from public, anon, authenticated;
-grant execute on function public.asset_price(bigint, timestamptz) to authenticated, service_role;
