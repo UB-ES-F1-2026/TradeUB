@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import {
+  MAX_RECENT_SEARCHES,
+  addRecentSearch,
+  MAX_FEATURED,
+  featuredAssets,
   ALL_ASSET_TYPES,
   assetTypeLabel,
   assetsSearchPath,
@@ -121,5 +125,42 @@ describe('filterAssetsByType', () => {
 
   it('sense cap actiu del tipus retorna una llista buida', () => {
     expect(filterAssetsByType([ASSETS[0]], 'etf')).toEqual([])
+  })
+})
+
+describe('featuredAssets', () => {
+  const asset = (ticker) => ({ ticker })
+
+  it("retorna els actius de la llista de tickers, en l'ordre de la llista", () => {
+    expect(featuredAssets([asset('A'), asset('B'), asset('C')], ['C', 'X', 'A'])).toEqual([asset('C'), asset('A')])
+  })
+
+  it('en retorna com a màxim 10', () => {
+    const tickers = Array.from({ length: 15 }, (_, i) => `T${i}`)
+    expect(featuredAssets(tickers.map(asset), tickers)).toHaveLength(MAX_FEATURED)
+    expect(MAX_FEATURED).toBe(10)
+  })
+})
+
+describe('addRecentSearch', () => {
+  it('afegeix la cerca al principi, sense els espais dels extrems', () => {
+    expect(addRecentSearch(['btc'], '  apple ')).toEqual(['apple', 'btc'])
+  })
+
+  it('amb menys de 2 caràcters no desa res', () => {
+    expect(addRecentSearch(['btc'], ' a ')).toEqual(['btc'])
+    expect(addRecentSearch(['btc'], '')).toEqual(['btc'])
+  })
+
+  it('no repeteix una cerca, encara que canviïn les majúscules: la puja al principi', () => {
+    expect(addRecentSearch(['btc', 'Apple', 'eth'], 'APPLE ')).toEqual(['APPLE', 'btc', 'eth'])
+  })
+
+  it('en guarda com a màxim 10 i descarta la més antiga', () => {
+    const searches = Array.from({ length: MAX_RECENT_SEARCHES }, (_, i) => `cerca ${i}`)
+    const next = addRecentSearch(searches, 'nova')
+    expect(next).toHaveLength(10)
+    expect(next[0]).toBe('nova')
+    expect(next).not.toContain('cerca 9')
   })
 })

@@ -3,23 +3,28 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { apiGet } from '../services/api'
 import { useLivePrices } from '../composables/useLivePrices'
 import MarketClosed from './MarketClosed.vue'
-import { UiAlert, UiBadge, UiCard, UiInput, UiTabs } from './ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiTabs } from './ui'
 import {
   ALL_ASSET_TYPES,
   ASSETS_LOAD_ERROR,
   ASSET_TYPE_TABS,
+  FEATURED_PRICE_UNAVAILABLE,
+  FEATURED_TICKERS,
   NO_ASSETS_FOUND,
   SEARCH_DELAY_MS,
+  addRecentSearch,
   assetTypeLabel,
   assetsSearchPath,
   filterAssetsByType,
   dailyChangeTrend,
+  featuredAssets,
   formatDailyChange,
   formatPrice,
   formatPriceTime,
 } from '../utils/assets'
 
-// Cercador d'actius (US5.1). Cerca mentre s'escriu pel nom, el ticker o l'ISIN; sense text mostra tot el catàleg.
+// Cercador d'actius (US5.1). Cerca mentre s'escriu pel nom, el ticker o l'ISIN; sense text mostra els actius
+// destacats (US5.5).
 // Cercar no és operar: es mostra a tots els usuaris registrats, encara que no estiguin verificats
 // Cada fila obre la fitxa de l'actiu (US10.1), que és on es compra i es ven. Els preus són en directe (US5.6)
 
@@ -30,7 +35,14 @@ const assets = ref([])
 // Pestanya de tipus (US5.2). Filtra al frontend les files de la cerca, ja amb el preu en directe (US5.6), sense
 // tornar a demanar el catàleg
 const type = ref(ALL_ASSET_TYPES)
-const visibleAssets = computed(() => filterAssetsByType(rows.value, type.value))
+// Text de la cerca que ha omplert la llista. Els destacats depenen d'aquest i no del camp: així no es barregen amb
+// els resultats mentre la cerca encara no ha tornat
+const searched = ref('')
+const showFeatured = computed(() => searched.value === '')
+const visibleAssets = computed(() => {
+  const assets = filterAssetsByType(rows.value, type.value)
+  return showFeatured.value ? featuredAssets(assets, FEATURED_TICKERS) : assets
+})
 const resultsId = useId()
 const typeLabel = computed(() => ASSET_TYPE_TABS.find((tab) => tab.value === type.value).label)
 const loading = ref(false)
@@ -49,9 +61,11 @@ async function search() {
     // Si mentrestant s'ha fet una altra cerca, aquesta resposta ja no s'aplica
     if (request !== lastRequest) return
     assets.value = Array.isArray(data) ? data : []
+    searched.value = text
   } catch {
     if (request !== lastRequest) return
     assets.value = []
+    searched.value = text
     error.value = ASSETS_LOAD_ERROR
   } finally {
     if (request === lastRequest) loading.value = false
@@ -66,6 +80,42 @@ watch(query, () => {
 
 onMounted(search)
 onBeforeUnmount(() => clearTimeout(timer))
+
+// --- Cerques recents (US5.4) ---------------------------------------------------------------------------------
+// Es desen al dispositiu, sense sincronitzar. localStorage pot fallar (navegació privada): llavors no hi ha historial
+const RECENT_SEARCHES_KEY = 'tradeub.recentSearches'
+
+function loadRecentSearches() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY))
+    return Array.isArray(saved) ? saved.filter((search) => typeof search === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const recentSearches = ref(loadRecentSearches())
+const showRecentSearches = computed(() => !query.value.trim() && recentSearches.value.length > 0)
+
+watch(recentSearches, (searches) => {
+  try {
+    if (searches.length) localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(searches))
+    else localStorage.removeItem(RECENT_SEARCHES_KEY)
+  } catch {
+    // Sense localStorage, l'historial només dura mentre la pàgina és oberta
+  }
+})
+
+// Una cerca es desa en confirmar-la (retorn o la tecla de cerca del teclat), no mentre s'escriu
+function confirmSearch() {
+  recentSearches.value = addRecentSearch(recentSearches.value, query.value)
+}
+
+// Repeteix la cerca a la pestanya de tipus que hi ha triada, i la puja al principi de l'historial
+function repeatSearch(text) {
+  query.value = text
+  confirmSearch()
+}
 
 // --- Preus en directe ----------------------------------------------------------------------------------------
 const { quotes } = useLivePrices(() => assets.value.map((asset) => asset.id))
@@ -109,7 +159,44 @@ watch(quotes, (next, previous) => {
       type="search"
       placeholder="Ex.: Apple, AAPL o US0378331005"
       data-test="asset-search"
+      @keydown.enter="confirmSearch"
     />
+
+    <section
+      v-if="showRecentSearches"
+      class="assets__recent"
+      aria-label="Cerques recents"
+      data-test="recent-searches"
+    >
+      <div class="assets__recent-head">
+        <p class="eyebrow">
+          Cerques recents
+        </p>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          data-test="clear-recent-searches"
+          @click="recentSearches = []"
+        >
+          Esborra l'historial
+        </UiButton>
+      </div>
+      <ul class="assets__recent-list">
+        <li
+          v-for="text in recentSearches"
+          :key="text"
+        >
+          <UiButton
+            variant="secondary"
+            size="sm"
+            data-test="recent-search"
+            @click="repeatSearch(text)"
+          >
+            {{ text }}
+          </UiButton>
+        </li>
+      </ul>
+    </section>
 
     <UiTabs
       v-model="type"
@@ -153,6 +240,13 @@ watch(quotes, (next, previous) => {
         v-if="!error && visibleAssets.length"
         class="assets__table"
       >
+        <p
+          v-if="showFeatured"
+          class="eyebrow assets__featured"
+          data-test="featured-title"
+        >
+          Destacats
+        </p>
         <!-- Columnes fixes (decisió del PO, 25/11): Actiu, Tipus, Preu, Variació i el "›" de la fitxa (US10.1) -->
         <div
           class="assets__row assets__head eyebrow"
@@ -205,7 +299,7 @@ watch(quotes, (next, previous) => {
                   class="assets__tick"
                   aria-hidden="true"
                 >{{ ticks[asset.id].trend === 'up' ? '↑' : '↓' }}</span>
-                {{ formatPrice(asset.price) }}
+                {{ showFeatured ? formatPrice(asset.price, FEATURED_PRICE_UNAVAILABLE) : formatPrice(asset.price) }}
               </p>
               <p
                 class="assets__time"
@@ -254,6 +348,23 @@ watch(quotes, (next, previous) => {
   grid-template-columns: var(--assets-columns);
   align-items: center;
   gap: var(--tub-space-4);
+}
+.assets__recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tub-space-3);
+}
+.assets__recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tub-space-2);
+  margin: var(--tub-space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.assets__featured {
+  margin-bottom: var(--tub-space-3);
 }
 .assets__head {
   padding-bottom: var(--tub-space-2);
