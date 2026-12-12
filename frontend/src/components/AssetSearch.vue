@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { apiGet } from '../services/api'
 import { useLivePrices } from '../composables/useLivePrices'
 import MarketClosed from './MarketClosed.vue'
-import { UiAlert, UiBadge, UiCard, UiInput, UiTabs } from './ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiTabs } from './ui'
 import {
   ALL_ASSET_TYPES,
   ASSETS_LOAD_ERROR,
@@ -12,6 +12,7 @@ import {
   FEATURED_TICKERS,
   NO_ASSETS_FOUND,
   SEARCH_DELAY_MS,
+  addRecentSearch,
   assetTypeLabel,
   assetsSearchPath,
   filterAssetsByType,
@@ -80,6 +81,42 @@ watch(query, () => {
 onMounted(search)
 onBeforeUnmount(() => clearTimeout(timer))
 
+// --- Cerques recents (US5.4) ---------------------------------------------------------------------------------
+// Es desen al dispositiu, sense sincronitzar. localStorage pot fallar (navegació privada): llavors no hi ha historial
+const RECENT_SEARCHES_KEY = 'tradeub.recentSearches'
+
+function loadRecentSearches() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(RECENT_SEARCHES_KEY))
+    return Array.isArray(saved) ? saved.filter((search) => typeof search === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+const recentSearches = ref(loadRecentSearches())
+const showRecentSearches = computed(() => !query.value.trim() && recentSearches.value.length > 0)
+
+watch(recentSearches, (searches) => {
+  try {
+    if (searches.length) localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(searches))
+    else localStorage.removeItem(RECENT_SEARCHES_KEY)
+  } catch {
+    // Sense localStorage, l'historial només dura mentre la pàgina és oberta
+  }
+})
+
+// Una cerca es desa en confirmar-la (retorn o la tecla de cerca del teclat), no mentre s'escriu
+function confirmSearch() {
+  recentSearches.value = addRecentSearch(recentSearches.value, query.value)
+}
+
+// Repeteix la cerca a la pestanya de tipus que hi ha triada, i la puja al principi de l'historial
+function repeatSearch(text) {
+  query.value = text
+  confirmSearch()
+}
+
 // --- Preus en directe ----------------------------------------------------------------------------------------
 const { quotes } = useLivePrices(() => assets.value.map((asset) => asset.id))
 
@@ -122,7 +159,44 @@ watch(quotes, (next, previous) => {
       type="search"
       placeholder="Ex.: Apple, AAPL o US0378331005"
       data-test="asset-search"
+      @keydown.enter="confirmSearch"
     />
+
+    <section
+      v-if="showRecentSearches"
+      class="assets__recent"
+      aria-label="Cerques recents"
+      data-test="recent-searches"
+    >
+      <div class="assets__recent-head">
+        <p class="eyebrow">
+          Cerques recents
+        </p>
+        <UiButton
+          variant="ghost"
+          size="sm"
+          data-test="clear-recent-searches"
+          @click="recentSearches = []"
+        >
+          Esborra l'historial
+        </UiButton>
+      </div>
+      <ul class="assets__recent-list">
+        <li
+          v-for="text in recentSearches"
+          :key="text"
+        >
+          <UiButton
+            variant="secondary"
+            size="sm"
+            data-test="recent-search"
+            @click="repeatSearch(text)"
+          >
+            {{ text }}
+          </UiButton>
+        </li>
+      </ul>
+    </section>
 
     <UiTabs
       v-model="type"
@@ -274,6 +348,20 @@ watch(quotes, (next, previous) => {
   grid-template-columns: var(--assets-columns);
   align-items: center;
   gap: var(--tub-space-4);
+}
+.assets__recent-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tub-space-3);
+}
+.assets__recent-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tub-space-2);
+  margin: var(--tub-space-2) 0 0;
+  padding: 0;
+  list-style: none;
 }
 .assets__featured {
   margin-bottom: var(--tub-space-3);
