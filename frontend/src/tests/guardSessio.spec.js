@@ -79,8 +79,9 @@ describe('protecció de rutes en carregar la pàgina (F5)', () => {
       expect(await carregarApp('/perfil')).toBe('/perfil')
     })
 
-    it('/bustia redirigeix a /actius', async () => {
-      expect(await carregarApp('/bustia')).toBe('/actius')
+    // US11.1: la Bústia ja no és una vista oculta
+    it('es queda a /bustia', async () => {
+      expect(await carregarApp('/bustia')).toBe('/bustia')
     })
 
     it('es queda a /cartera', async () => {

@@ -1,14 +1,15 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { INCOMPLETE_FEATURES_ENABLED } from '../config/features'
-import { UiLogo } from './ui'
+import { useNotificationsStore } from '../stores/notifications'
+import { UiBadge, UiLogo } from './ui'
 
 const links = [
   { to: '/actius', label: 'Actius' },
   { to: '/cartera', label: 'Cartera' },
   { to: '/historial', label: 'Historial' },
-  { to: '/bustia', label: 'Bústia', enabled: INCOMPLETE_FEATURES_ENABLED },
+  // count: la pestanya mostra quants avisos hi ha sense llegir (US11.1)
+  { to: '/bustia', label: 'Bústia', count: true },
   { to: '/compte-efectiu', label: "Compte d'efectiu" },
   { to: '/perfil', label: 'Perfil' },
 ]
@@ -20,6 +21,12 @@ const route = useRoute()
 
 // Tanca el menú mòbil en canviar de pàgina
 watch(() => route.path, () => { open.value = false })
+
+// Comptador de la Bústia (US11.1): es torna a demanar en entrar i a cada canvi de pàgina, perquè els avisos es
+// generen al backend (una ordre pendent que s'executa, per exemple) sense que l'usuari faci res
+const notifications = useNotificationsStore()
+watch(() => route.path, () => notifications.fetchUnreadCount(), { immediate: true })
+const unreadLabel = computed(() => (notifications.unreadCount > 99 ? '99+' : String(notifications.unreadCount)))
 </script>
 
 <template>
@@ -68,6 +75,14 @@ watch(() => route.path, () => { open.value = false })
           class="navbar__link"
         >
           {{ link.label }}
+          <UiBadge
+            v-if="link.count && notifications.unreadCount > 0"
+            variant="success"
+            class="navbar__count"
+            data-test="bustia-count"
+          >
+            {{ unreadLabel }}<span class="navbar__sr"> sense llegir</span>
+          </UiBadge>
         </RouterLink>
       </nav>
     </div>
@@ -111,6 +126,19 @@ watch(() => route.path, () => { open.value = false })
 }
 .navbar__link:hover {
   color: var(--tub-text);
+}
+/* Avisos sense llegir de la Bústia, al costat del nom de la pestanya */
+.navbar__count {
+  margin-left: var(--tub-space-2);
+}
+/* Text només per al lector de pantalla: "3 sense llegir" */
+.navbar__sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .navbar__link.router-link-active {
   color: var(--tub-primary-hover);
