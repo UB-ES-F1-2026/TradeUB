@@ -54,3 +54,50 @@ export function portfolioSummary(positions) {
   const amount = total(gainLoss)
   return { value: total(marketValue), invested, amount, pct: invested ? (amount / invested) * 100 : 0 }
 }
+
+// --- Distribució per tipus d'actiu (US8.7) --------------------------------------------------------------------
+// Ordre fix de la llegenda i nom de cada tipus en plural
+export const ALLOCATION_TYPES = ['accio', 'etf', 'cripto']
+export const ALLOCATION_LABELS = { accio: 'Accions', etf: 'ETF', cripto: 'Cripto' }
+
+// Arrodoneix els percentatges de `values` a `decimals` decimals pel mètode del residu més gran: cada valor es talla
+// cap avall i les unitats que falten per arribar a 100 es reparteixen entre els residus més grans. Així sumen
+// sempre 100 (C2). Amb tot a 0 no hi ha percentatges: tot és 0
+export function largestRemainderPct(values, decimals = 1) {
+  const total = values.reduce((sum, value) => sum + value, 0)
+  if (!(total > 0)) return values.map(() => 0)
+  const scale = 10 ** decimals
+  const exact = values.map((value) => (value / total) * 100 * scale)
+  const floors = exact.map(Math.floor)
+  let missing = 100 * scale - floors.reduce((sum, value) => sum + value, 0)
+  // Residus de més gran a més petit; amb empat, l'ordre original
+  const order = exact.map((value, index) => ({ index, rest: value - floors[index] })).sort((a, b) => b.rest - a.rest)
+  for (const { index } of order) {
+    if (missing <= 0) break
+    floors[index] += 1
+    missing -= 1
+  }
+  return floors.map((value) => value / scale)
+}
+
+// Pes de cada tipus sobre el valor de mercat de les posicions, sense l'efectiu. El valor de cada tipus suma els de les
+// posicions ja arrodonits al cèntim, com la llista i el resum. Els tipus sense valor no hi surten
+// → [{ type, label, value, pct }] en l'ordre d'ALLOCATION_TYPES
+export function allocationByType(positions) {
+  const byType = new Map(ALLOCATION_TYPES.map((type) => [type, 0]))
+  for (const position of positions) {
+    if (!byType.has(position.type)) continue
+    byType.set(position.type, byType.get(position.type) + toCents(marketValue(position)))
+  }
+  const groups = ALLOCATION_TYPES.map((type) => ({ type, label: ALLOCATION_LABELS[type], value: toCents(byType.get(type)) }))
+    .filter((group) => group.value > 0)
+  const pcts = largestRemainderPct(groups.map((group) => group.value))
+  return groups.map((group, index) => ({ ...group, pct: pcts[index] }))
+}
+
+// Percentatge de la distribució, amb un decimal: 62.5 → "62,5 %"
+export function formatAllocationPct(pct) {
+  return new Intl.NumberFormat('ca-ES', { style: 'percent', minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
+    pct / 100,
+  )
+}

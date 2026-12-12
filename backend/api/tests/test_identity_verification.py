@@ -166,7 +166,9 @@ def test_document_database_error_returns_500(client, auth, fake_admin):
 
 
 def test_terms_requires_token(client):
-    assert client.post(TERMS_ENDPOINT, json={"versio": TERMS_VERSION}).status_code == 401
+    assert (
+        client.post(TERMS_ENDPOINT, json={"versio": TERMS_VERSION}).status_code == 401
+    )
 
 
 def test_terms_saves_current_version_when_verified(client, auth, fake_admin):
@@ -301,11 +303,17 @@ def test_require_verified_user_allows_verified(
     "profile",
     [
         {},
-        {"dni_enviat_at": _ago(1), "termes_versio": TERMS_VERSION,
-         "termes_acceptats_at": _ago(1)},
+        {
+            "dni_enviat_at": _ago(1),
+            "termes_versio": TERMS_VERSION,
+            "termes_acceptats_at": _ago(1),
+        },
         {"dni_enviat_at": VERIFIED_SENT_AT},
-        {"dni_enviat_at": VERIFIED_SENT_AT, "termes_versio": "2020-01",
-         "termes_acceptats_at": _ago(10)},
+        {
+            "dni_enviat_at": VERIFIED_SENT_AT,
+            "termes_versio": "2020-01",
+            "termes_acceptats_at": _ago(10),
+        },
     ],
     ids=["no-row", "in-review", "no-terms", "old-terms"],
 )

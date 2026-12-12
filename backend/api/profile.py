@@ -343,7 +343,9 @@ def link_iban(
         raise HTTPException(status_code=422, detail=IBAN_ERROR)
 
     iban = normalize_iban(data.iban)
-    _save_own_profile(admin, user["sub"], {IBAN_COLUMN: iban}, "No s'ha pogut desar l'IBAN")
+    _save_own_profile(
+        admin, user["sub"], {IBAN_COLUMN: iban}, "No s'ha pogut desar l'IBAN"
+    )
     return {"iban_emmascarat": mask_iban(iban)}
 
 
@@ -425,7 +427,5 @@ def save_pin(
     try:
         save_pin_hash(admin, user["sub"], hash_pin(data.pin))
     except PostgrestAPIError as e:
-        raise HTTPException(
-            status_code=500, detail="No s'ha pogut desar el PIN"
-        ) from e
+        raise HTTPException(status_code=500, detail="No s'ha pogut desar el PIN") from e
     return {"configurat": True}

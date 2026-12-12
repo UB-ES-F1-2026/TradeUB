@@ -66,6 +66,7 @@ jobs:
         run: |
           python -m compileall -q .
           python -m ruff check .
+          python -m ruff format --check .
 
       - name: Executar tests unitaris del backend
         run: |

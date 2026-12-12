@@ -58,10 +58,15 @@ def test_saves_answers_and_profile_of_token_subject(client, auth_headers, fake_a
     ("position", "profile"),
     [(0, "principiant"), (1, "intermedi"), (2, "avancat")],
 )
-def test_returns_calculated_profile(client, auth_headers, fake_admin, position, profile):
+def test_returns_calculated_profile(
+    client, auth_headers, fake_admin, position, profile
+):
     """La resposta és {"profile": ...}, el contracte que espera el frontend."""
     fake_admin()
-    body = {question_id: options[position] for question_id, options in INVESTOR_QUESTIONS.items()}
+    body = {
+        question_id: options[position]
+        for question_id, options in INVESTOR_QUESTIONS.items()
+    }
 
     response = client.post(ENDPOINT, json=body, headers=auth_headers)
 
@@ -72,7 +77,12 @@ def test_returns_calculated_profile(client, auth_headers, fake_admin, position, 
 def test_client_cannot_choose_the_profile(client, auth_headers, fake_admin):
     """Un perfil o un id al cos no canvien ni el perfil desat ni la fila."""
     admin = fake_admin()
-    body = {**VALID_BODY, "profile": "avancat", "perfil_inversor": "avancat", "id": "un-altre"}
+    body = {
+        **VALID_BODY,
+        "profile": "avancat",
+        "perfil_inversor": "avancat",
+        "id": "un-altre",
+    }
 
     response = client.post(ENDPOINT, json=body, headers=auth_headers)
 

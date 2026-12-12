@@ -232,9 +232,7 @@ def test_expired_lock_resets_counter(
     client, auth, verified, fake_pins, protected_route
 ):
     """C5: quan el bloqueig caduca, el comptador torna a començar."""
-    pins = fake_pins(
-        pin_hash=hash_pin("1234"), failed_attempts=3, locked_until=_in(-1)
-    )
+    pins = fake_pins(pin_hash=hash_pin("1234"), failed_attempts=3, locked_until=_in(-1))
 
     response = _post_pin(client, auth, "0000")
 
@@ -244,9 +242,7 @@ def test_expired_lock_resets_counter(
     assert pins.locked_until is None
 
 
-def test_correct_pin_resets_counter(
-    client, auth, verified, fake_pins, protected_route
-):
+def test_correct_pin_resets_counter(client, auth, verified, fake_pins, protected_route):
     """C6: un PIN correcte torna el comptador a 0."""
     pins = fake_pins(pin_hash=hash_pin("1234"), failed_attempts=2)
 

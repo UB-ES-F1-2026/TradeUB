@@ -74,6 +74,11 @@
   --tub-warning-bg: #fffbeb;
   --tub-warning-border: #fde68a;
 
+  /* Categories dels gràfics (US8.7): Accions, ETF i Cripto. Validats per a daltonisme; el verd queda per als guanys */
+  --tub-chart-1: #3b6fb6;
+  --tub-chart-2: #c2410c;
+  --tub-chart-3: #7c3aed;
+
   /* Tipografia */
   --tub-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --tub-font-display: var(--tub-font);

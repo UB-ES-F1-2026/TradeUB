@@ -62,7 +62,9 @@ def cancel_admin():
 
 
 def post(client, make_token, endpoint=ENDPOINT):
-    return client.post(endpoint, headers={"Authorization": f"Bearer {make_token(sub=SUBJECT)}"})
+    return client.post(
+        endpoint, headers={"Authorization": f"Bearer {make_token(sub=SUBJECT)}"}
+    )
 
 
 def database_error(code):
@@ -93,7 +95,9 @@ def test_cancels_the_order(client, make_token, cancel_admin):
     assert response.json() == {"order_id": ORDER_ID, "status": "cancellada"}
 
 
-def test_executes_due_orders_first_with_the_token_subject(client, make_token, cancel_admin):
+def test_executes_due_orders_first_with_the_token_subject(
+    client, make_token, cancel_admin
+):
     """Primer les ordres que ja han tingut l'obertura, després la cancel·lació,
     sempre amb l'usuari del token. No demana el PIN."""
     admin = cancel_admin()

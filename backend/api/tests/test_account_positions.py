@@ -59,8 +59,13 @@ def quotes():
 
 QUOTES = [
     {"id": 7, "name": "Apple Inc.", "ticker": "AAPL", "type": "accio", "price": 182.4},
-    {"id": 12, "name": "iShares Core MSCI World", "ticker": "IWDA", "type": "etf",
-     "price": "95.10"},
+    {
+        "id": 12,
+        "name": "iShares Core MSCI World",
+        "ticker": "IWDA",
+        "type": "etf",
+        "price": "95.10",
+    },
 ]
 
 POSTGREST_ERROR = PostgrestAPIError(
@@ -94,7 +99,9 @@ def test_unverified_user_returns_403(client, make_token, fake_profile):
 
 
 @pytest.mark.usefixtures("verified")
-def test_returns_positions_with_asset_data_and_price(client, make_token, fake_tables, quotes):
+def test_returns_positions_with_asset_data_and_price(
+    client, make_token, fake_tables, quotes
+):
     """Cada posició porta l'actiu, el preu mitjà, el preu de asset_quotes i les
     unitats lliures, i les unitats com a text (US14.1). Sense vendes pendents,
     totes les unitats són lliures."""
@@ -114,11 +121,26 @@ def test_returns_positions_with_asset_data_and_price(client, make_token, fake_ta
 
     assert response.status_code == 200
     assert response.json() == [
-        {"asset_id": 7, "units": "3", "available_units": "3", "avg_price": "150.5",
-         "name": "Apple Inc.", "ticker": "AAPL", "type": "accio", "price": "182.4"},
-        {"asset_id": 12, "units": "10", "available_units": "10", "avg_price": "90.123456",
-         "name": "iShares Core MSCI World", "ticker": "IWDA", "type": "etf",
-         "price": "95.10"},
+        {
+            "asset_id": 7,
+            "units": "3",
+            "available_units": "3",
+            "avg_price": "150.5",
+            "name": "Apple Inc.",
+            "ticker": "AAPL",
+            "type": "accio",
+            "price": "182.4",
+        },
+        {
+            "asset_id": 12,
+            "units": "10",
+            "available_units": "10",
+            "avg_price": "90.123456",
+            "name": "iShares Core MSCI World",
+            "ticker": "IWDA",
+            "type": "etf",
+            "price": "95.10",
+        },
     ]
     assert fake_db.eq_args["positions"] == [("user_id", SUBJECT)]
     # El preu és el de la cerca, no close_price_eur de assets
@@ -139,9 +161,19 @@ def test_pending_sells_take_units_out_of_the_available_ones(
                 {"asset_id": 12, "units": 2, "avg_price": 90},
             ],
             "orders": [
-                {"side": "venda", "asset_id": 7, "units": "2.00000000", "reserved_amount": None},
+                {
+                    "side": "venda",
+                    "asset_id": 7,
+                    "units": "2.00000000",
+                    "reserved_amount": None,
+                },
                 {"side": "venda", "asset_id": 7, "units": 1, "reserved_amount": None},
-                {"side": "compra", "asset_id": 12, "units": 4, "reserved_amount": "50.00"},
+                {
+                    "side": "compra",
+                    "asset_id": 12,
+                    "units": 4,
+                    "reserved_amount": "50.00",
+                },
             ],
         }
     )
@@ -167,7 +199,12 @@ def test_fractional_units_are_exact_text(client, make_token, fake_tables, quotes
                 {"asset_id": 12, "units": 0.00000001, "avg_price": "95"},
             ],
             "orders": [
-                {"side": "venda", "asset_id": 7, "units": "0.00010000", "reserved_amount": None},
+                {
+                    "side": "venda",
+                    "asset_id": 7,
+                    "units": "0.00010000",
+                    "reserved_amount": None,
+                },
             ],
         }
     )

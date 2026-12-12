@@ -148,7 +148,6 @@ def test_postgrest_error_returns_500(client, make_token, fake_news):
     assert response.json()["detail"] == NEWS_ERROR
 
 
-
 def test_news_is_not_read_as_a_ticker(client, make_token, fake_news):
     """/news ha d'anar abans de la fitxa (/{ticker}, US10.1): FastAPI prova les
     rutes en ordre, i "news" es llegiria com un ticker i donaria 404."""

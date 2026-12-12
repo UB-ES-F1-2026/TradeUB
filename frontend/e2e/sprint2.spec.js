@@ -65,7 +65,7 @@ test('ingrés → saldo → historial (US3.2, US3.5)', async ({ page }) => {
   await expect(await latestMovement(page)).toContainText('Ingrés de diners')
 })
 
-test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.5, US3.5)', async ({ page }) => {
+test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.5, US1.6, US3.5)', async ({ page }) => {
   await page.goto('/compte-efectiu')
   const before = await balance(page)
   await expect(page.getByTestId('withdrawal-iban-masked')).toBeVisible()
@@ -78,6 +78,8 @@ test('retirada amb PIN incorrecte i després correcte → historial (US3.3, US1.
   await pin.fill(WRONG_PIN)
   await page.getByRole('button', { name: 'Confirma' }).click()
   await expect(page.getByText('El PIN introduït és incorrecte.')).toBeVisible()
+  // US1.6: el missatge diu els intents que queden
+  await expect(page.getByText(/Et queden? \d intents?\./)).toBeVisible()
   await expectBalance(page, before)
 
   await pin.fill(E2E_PIN)

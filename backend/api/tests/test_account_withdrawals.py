@@ -55,7 +55,9 @@ class FakeWithdrawalAdmin:
     ``rpc_result`` és una excepció, es llança en executar la funció.
     """
 
-    def __init__(self, pin_hash, iban, rpc_result, balance=None, balance_error=None, pending=None):
+    def __init__(
+        self, pin_hash, iban, rpc_result, balance=None, balance_error=None, pending=None
+    ):
         self.data = {
             "profile_pins": [{"pin_hash": pin_hash}] if pin_hash else [],
             "profiles": [{**VERIFIED_PROFILE, "iban": iban}],
@@ -132,7 +134,10 @@ def admin():
 
 def _insufficient_balance():
     return PostgrestAPIError(
-        {"message": "Insufficient balance: current 50.00, requested 80.00", "code": "P0003"}
+        {
+            "message": "Insufficient balance: current 50.00, requested 80.00",
+            "code": "P0003",
+        }
     )
 
 
@@ -168,7 +173,9 @@ def test_withdrawal_without_pin_configured_returns_403(client, auth, verified, a
 @pytest.mark.parametrize("pin", ["9999", None], ids=["wrong-pin", "missing-pin"])
 def test_withdrawal_with_wrong_pin_returns_403(client, auth, verified, admin, pin):
     fake = admin()
-    headers = {**auth, "X-PIN": pin} if pin else {"Authorization": auth["Authorization"]}
+    headers = (
+        {**auth, "X-PIN": pin} if pin else {"Authorization": auth["Authorization"]}
+    )
 
     response = client.post(ENDPOINT, headers=headers, json={"amount": 100})
 
@@ -235,7 +242,9 @@ def test_withdrawal_accepts_valid_amounts(client, auth, verified, admin, amount,
 # --- Errors ---
 
 
-@pytest.mark.parametrize("amount", ["0.99", 0, -50], ids=["below-minimum", "zero", "negative"])
+@pytest.mark.parametrize(
+    "amount", ["0.99", 0, -50], ids=["below-minimum", "zero", "negative"]
+)
 def test_withdrawal_below_minimum_returns_422(client, auth, verified, admin, amount):
     fake = admin()
 
@@ -307,7 +316,9 @@ def test_withdrawal_insufficient_balance_counts_reserved_money(
     admin(
         rpc_result=_insufficient_balance(),
         balance=1000,
-        pending=[{"side": "compra", "asset_id": 7, "units": 2, "reserved_amount": "900.00"}],
+        pending=[
+            {"side": "compra", "asset_id": 7, "units": 2, "reserved_amount": "900.00"}
+        ],
     )
 
     response = client.post(ENDPOINT, headers=auth, json={"amount": "150"})
@@ -344,7 +355,12 @@ def test_withdrawal_database_error_returns_500(client, auth, verified, admin):
 
 @pytest.mark.parametrize(
     ("amount", "expected"),
-    [("0.01", "0,01"), ("30", "30,00"), ("1230.75", "1.230,75"), ("1234567.8", "1.234.567,80")],
+    [
+        ("0.01", "0,01"),
+        ("30", "30,00"),
+        ("1230.75", "1.230,75"),
+        ("1234567.8", "1.234.567,80"),
+    ],
 )
 def test_format_euros_uses_catalan_separators(amount, expected):
     assert format_euros(Decimal(amount)) == expected

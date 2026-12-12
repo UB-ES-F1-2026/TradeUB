@@ -80,10 +80,14 @@ def test_query_params_cannot_select_another_user(client, make_token, fake_profil
     assert fake_db.eq_args == ("id", SUBJECT)
 
 
-def test_aal1_session_with_mfa_is_rejected(client, make_token, fake_profile, monkeypatch):
+def test_aal1_session_with_mfa_is_rejected(
+    client, make_token, fake_profile, monkeypatch
+):
     """Amb la 2FA activa, una sessió que només ha posat la contrasenya rep 403."""
     fake_db = fake_profile(rows=[{"id": SUBJECT}])
-    monkeypatch.setattr(deps, "create_user_client", lambda token: _mfa_client([object()]))
+    monkeypatch.setattr(
+        deps, "create_user_client", lambda token: _mfa_client([object()])
+    )
 
     response = client.get(
         "/api/v1/users/me",
@@ -96,7 +100,9 @@ def test_aal1_session_with_mfa_is_rejected(client, make_token, fake_profile, mon
     assert fake_db.table_name is None
 
 
-def test_aal1_session_without_mfa_is_accepted(client, make_token, fake_profile, monkeypatch):
+def test_aal1_session_without_mfa_is_accepted(
+    client, make_token, fake_profile, monkeypatch
+):
     """Sense 2FA activa, la sessió amb només contrasenya és vàlida."""
     fake_profile(rows=[{"id": SUBJECT}])
     monkeypatch.setattr(deps, "create_user_client", lambda token: _mfa_client([]))

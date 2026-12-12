@@ -255,6 +255,23 @@ El que els mocks no veuen (migracions, `VITE_API_URL`, CORS, permisos) es prova 
 ingrés → historial, retirada amb PIN incorrecte i correcte → historial, canvi de PIN amb el PIN actual equivocat i
 cerca d'actius amb preu i sense resultats.
 
+Ampliat a QA 10 (#292): un spec per àrea a `frontend/e2e/`, sense reintents i amb vídeo de cada test com a
+artefacte del workflow `e2e-develop.yml`. Cada test deixa l'usuari de prova com estava (la compra i la venda de
+cripto només hi deixen les comissions, uns 0,02 €).
+
+| Spec | US |
+|---|---|
+| `sessio.spec.js` | US0, US1.2 |
+| `sprint2.spec.js` | US1.5, US1.6, US3.2, US3.3, US3.5, US5.1, US5.3 |
+| `actius.spec.js` | US5.2, US5.6, US5.7, US10.1, US10.2, US17.1, TD4 |
+| `operacions.spec.js` | US3.2, US3.3, US3.5, US6.3, US6.5, US6.6, US6.7, US7.2, US8.1, US8.2, US8.8, US10.1, US14.1 |
+| `perfil.spec.js` | US1.5, US4.1, US4.2 |
+| `analisi-dinamica.spec.js` | Accessibilitat (axe, WCAG 2.1 A i AA) i temps de càrrega (< 4 s) i de cada resposta de l'API (< 2 s) de les pantalles principals |
+
+Sense E2E, perquè l'usuari de prova no hi pot passar sense un compte nou o sense correu: US1.1, US1.3, US1.4 i
+l'onboarding (US2.1–US2.4). Ja tenen tests d'integració. El test de l'ordre pendent (US6.6, US6.7) només s'executa
+amb el mercat de les accions tancat; amb el mercat obert surt com a saltat.
+
 ---
 
 ## Discrepàncies detectades
@@ -275,6 +292,7 @@ Un error per fila, amb la issue que s'hi ha obert.
 
 | Data | Cas | Descripció | Issue |
 |---|---|---|---|
+| 09/12/2026 | QA 10, accessibilitat | axe troba contrast insuficient (< 4,5:1) a totes les pantalles: el verd de marca `#07936e` i `#059669` sobre blanc (3,4–3,9:1) i el gris secundari `#64748b` sobre els fons grisos (4,3–4,4:1). Mentre no es decideixin els tokens, la regla `color-contrast` no fa fallar l'E2E | Pendent |
 | 08/11/2026 | US3.1-01, US3.1-02, US2.1-01 | El backend de `develop` a Azure respon 503 a totes les rutes (el navegador ho mostra com a error de CORS). Causa probable: des de la PR #71 cal `SUPABASE_SECRET_KEY` i l'App Service no la té configurada | #89 (tancada) |
 
 ## Proves exploratòries

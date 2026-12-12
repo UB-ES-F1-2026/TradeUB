@@ -84,7 +84,9 @@ def test_unknown_ticker_returns_issue_message(client, make_token):
     assert response.json()["detail"] == "No s'ha trobat l'actiu."
 
 
-def test_week_range_returns_oldest_first_and_first_point_as_reference(client, make_token):
+def test_week_range_returns_oldest_first_and_first_point_as_reference(
+    client, make_token
+):
     rows = [
         {"at": "2026-11-30T10:00:00+00:00", "price": 101.0},
         {"at": "2026-12-01T10:00:00+00:00", "price": 102.0},

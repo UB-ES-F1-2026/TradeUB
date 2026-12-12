@@ -99,7 +99,9 @@ def _run_order(
     }
 
 
-def pending_reservations(client: Client, user_id: str) -> tuple[Decimal, dict[int, Decimal]]:
+def pending_reservations(
+    client: Client, user_id: str
+) -> tuple[Decimal, dict[int, Decimal]]:
     """Reserves de les ordres pendents de l'usuari (US6.6).
 
     Una sola consulta. La suma es fa aquí perquè PostgREST no té les
@@ -126,9 +128,9 @@ def pending_reservations(client: Client, user_id: str) -> tuple[Decimal, dict[in
             reserved += Decimal(str(row["reserved_amount"]))
         else:
             asset_id = row["asset_id"]
-            units_by_asset[asset_id] = units_by_asset.get(asset_id, Decimal(0)) + Decimal(
-                str(row["units"])
-            )
+            units_by_asset[asset_id] = units_by_asset.get(
+                asset_id, Decimal(0)
+            ) + Decimal(str(row["units"]))
     return reserved, units_by_asset
 
 
@@ -165,7 +167,13 @@ def buy_asset(
             dades. En aquest cas no es desa cap canvi.
     """
     return _run_order(
-        admin_client, "buy_asset", user_id, asset_id, units, amount, idempotency_key,
+        admin_client,
+        "buy_asset",
+        user_id,
+        asset_id,
+        units,
+        amount,
+        idempotency_key,
         BUY_RESULT_FIELDS,
     )
 
@@ -203,7 +211,13 @@ def sell_asset(
             de dades. En aquest cas no es desa cap canvi.
     """
     return _run_order(
-        admin_client, "sell_asset", user_id, asset_id, units, amount, idempotency_key,
+        admin_client,
+        "sell_asset",
+        user_id,
+        asset_id,
+        units,
+        amount,
+        idempotency_key,
         SELL_RESULT_FIELDS,
     )
 
@@ -247,4 +261,7 @@ def cancel_order(admin_client: Client, user_id: str, order_id: str) -> dict[str,
     response = admin_client.rpc(
         "cancel_order", {"p_user_id": user_id, "p_order_id": order_id}
     ).execute()
-    return {"order_id": str(response.data["order_id"]), "status": response.data["status"]}
+    return {
+        "order_id": str(response.data["order_id"]),
+        "status": response.data["status"],
+    }

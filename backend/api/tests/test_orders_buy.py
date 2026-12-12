@@ -62,7 +62,9 @@ def pin_ok():
 
 
 def test_buy_requires_token(client):
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1}
+    )
 
     assert response.status_code == 401
 
@@ -95,7 +97,9 @@ def test_buy_endpoint_requires_pin(client, make_token, fake_admin):
 def test_buy_returns_result(client, pin_ok, fake_admin):
     fake_admin(rows=BUY_RESULT)
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 2})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 2}
+    )
 
     assert response.status_code == 201
     body = response.json()
@@ -137,7 +141,9 @@ def test_buy_uses_token_subject(client, pin_ok, fake_admin):
 def test_buy_rejects_invalid_units(client, pin_ok, fake_admin, units):
     admin = fake_admin(rows=BUY_RESULT)
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": units})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": units}
+    )
 
     assert response.status_code == 422
     assert admin.rpc_call is None
@@ -147,7 +153,9 @@ def test_buy_rejects_invalid_units(client, pin_ok, fake_admin, units):
 def test_buy_rejects_invalid_asset_id(client, pin_ok, fake_admin, asset_id):
     admin = fake_admin(rows=BUY_RESULT)
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": asset_id, "units": 1})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": asset_id, "units": 1}
+    )
 
     assert response.status_code == 422
     assert admin.rpc_call is None
@@ -167,7 +175,9 @@ def test_buy_rejects_invalid_asset_id(client, pin_ok, fake_admin, asset_id):
 def test_buy_maps_database_errors(client, pin_ok, fake_admin, code, status, detail):
     fake_admin(error=PostgrestAPIError({"code": code, "message": "boom"}))
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1}
+    )
 
     assert response.status_code == status
     assert response.json()["detail"] == detail
@@ -192,7 +202,9 @@ def test_buy_requires_idempotency_key(client, pin_ok, fake_admin, headers):
 def test_buy_key_used_for_another_order_returns_409(client, pin_ok, fake_admin):
     fake_admin(error=PostgrestAPIError({"code": "P0006", "message": "boom"}))
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1}
+    )
 
     assert response.status_code == 409
     assert response.json()["detail"] == IDEMPOTENCY_KEY_REUSED_ERROR
@@ -200,9 +212,13 @@ def test_buy_key_used_for_another_order_returns_409(client, pin_ok, fake_admin):
 
 def test_buy_pending_or_repeated_order_keeps_status(client, pin_ok, fake_admin):
     """Una ordre pendent i una repetició també són 201, amb status i replayed."""
-    fake_admin(rows={**BUY_RESULT, "status": "pendent", "replayed": True, "avg_price": None})
+    fake_admin(
+        rows={**BUY_RESULT, "status": "pendent", "replayed": True, "avg_price": None}
+    )
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, "units": 1}
+    )
 
     assert response.status_code == 201
     body = response.json()
@@ -215,7 +231,9 @@ def test_buy_pending_or_repeated_order_keeps_status(client, pin_ok, fake_admin):
 
 
 def test_buy_sends_fractional_units_as_text(client, pin_ok, fake_admin):
-    admin = fake_admin(rows={**BUY_RESULT, "order_units": "0.00000001", "units": "0.00000001"})
+    admin = fake_admin(
+        rows={**BUY_RESULT, "order_units": "0.00000001", "units": "0.00000001"}
+    )
 
     response = client.post(
         ENDPOINT, headers=KEY_HEADER, json={"asset_id": 7, "units": "0.00000001"}
@@ -230,7 +248,9 @@ def test_buy_sends_fractional_units_as_text(client, pin_ok, fake_admin):
 def test_buy_by_amount_sends_amount_as_text(client, pin_ok, fake_admin):
     admin = fake_admin(rows=BUY_RESULT)
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 7, "amount": "50.5"})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 7, "amount": "50.5"}
+    )
 
     assert response.status_code == 201
     assert admin.rpc_call[1]["p_units"] is None
@@ -249,12 +269,22 @@ def test_buy_by_amount_sends_amount_as_text(client, pin_ok, fake_admin):
         ({"units": "1", "amount": "50"}, None),
         ({}, None),
     ],
-    ids=["9-decimals", "zero-units", "below-1-euro", "negative-amount", "3-decimals", "both", "neither"],
+    ids=[
+        "9-decimals",
+        "zero-units",
+        "below-1-euro",
+        "negative-amount",
+        "3-decimals",
+        "both",
+        "neither",
+    ],
 )
 def test_buy_rejects_invalid_order_size(client, pin_ok, fake_admin, payload, detail):
     admin = fake_admin(rows=BUY_RESULT)
 
-    response = client.post(ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, **payload})
+    response = client.post(
+        ENDPOINT, headers=KEY_HEADER, json={"asset_id": 1, **payload}
+    )
 
     assert response.status_code == 422
     if detail is not None:

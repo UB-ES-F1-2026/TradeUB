@@ -16,7 +16,9 @@ PRICES_SQL = next(MIGRATIONS_DIR.glob("*_asset_prices.sql"))
 
 # From the noise to the rounding: everything in asset_price after choosing the clock
 PRICE_FORMULA = re.compile(r"v_noise := .*?\)::numeric, 2\);")
-QUOTES_COLUMNS = re.compile(r"create or replace view public\.asset_quotes .*? from public\.assets as a")
+QUOTES_COLUMNS = re.compile(
+    r"create or replace view public\.asset_quotes .*? from public\.assets as a"
+)
 COLUMN_ALIAS = re.compile(r"(?:a\.|q\.)(\w+),|as (\w+)(?:,| from)")
 
 CRYPTO_TICKERS = {"btc", "eth", "bnb", "ltc", "sol"}
@@ -37,7 +39,10 @@ def test_type_admits_cripto_and_isin_is_optional():
     sql = load_sql()
 
     assert "drop constraint if exists assets_type_valid" in sql
-    assert "add constraint assets_type_valid check (type in ('accio', 'etf', 'cripto'))" in sql
+    assert (
+        "add constraint assets_type_valid check (type in ('accio', 'etf', 'cripto'))"
+        in sql
+    )
     assert "alter column isin drop not null" in sql
 
 
@@ -73,7 +78,10 @@ def test_sql_runner_does_not_skip_the_migration():
 def test_crypto_market_is_always_open():
     sql = load_sql()
 
-    assert "create or replace function public.market_is_open(p_asset_type text, p_at timestamptz default now())" in sql
+    assert (
+        "create or replace function public.market_is_open(p_asset_type text, p_at timestamptz default now())"
+        in sql
+    )
     assert "when p_asset_type = 'cripto' then true" in sql
     # Stocks and ETFs keep their schedule
     assert "when p_asset_type in ('accio', 'etf') then" in sql
@@ -84,7 +92,10 @@ def test_crypto_market_is_always_open():
 def test_crypto_price_runs_on_real_seconds():
     sql = load_sql()
 
-    assert "extract(epoch from p_at - (timestamp '2026-01-05 00:00' at time zone 'europe/madrid'))" in sql
+    assert (
+        "extract(epoch from p_at - (timestamp '2026-01-05 00:00' at time zone 'europe/madrid'))"
+        in sql
+    )
     assert (
         "v_m := case when v_type = 'cripto' then public.crypto_seconds(p_at) "
         "else public.market_seconds(p_at) end" in sql
@@ -104,7 +115,17 @@ def test_quotes_view_keeps_the_columns_in_order():
         view = QUOTES_COLUMNS.search(sql).group(0)
         return [a or b for a, b in COLUMN_ALIAS.findall(view)]
 
-    expected = ["id", "name", "ticker", "isin", "type", "price", "price_at", "daily_change_pct", "market_open"]
+    expected = [
+        "id",
+        "name",
+        "ticker",
+        "isin",
+        "type",
+        "price",
+        "price_at",
+        "daily_change_pct",
+        "market_open",
+    ]
     assert columns(load_sql(PRICES_SQL)) == expected
     assert columns(load_sql()) == expected
 
@@ -113,9 +134,15 @@ def test_crypto_quote_is_live_and_against_24_hours_ago():
     sql = load_sql()
 
     assert "when a.type = 'cripto' then date_trunc('second', now())" in sql
-    assert "when a.type = 'cripto' then public.asset_price(a.id, now() - interval '24 hours')" in sql
+    assert (
+        "when a.type = 'cripto' then public.asset_price(a.id, now() - interval '24 hours')"
+        in sql
+    )
     # Stocks and ETFs keep the previous session close
-    assert "else public.asset_price(a.id, public.market_time(floor(c.m / 55800.0)::bigint * 55800 - 1))" in sql
+    assert (
+        "else public.asset_price(a.id, public.market_time(floor(c.m / 55800.0)::bigint * 55800 - 1))"
+        in sql
+    )
 
 
 def test_only_service_role_can_use_the_engine():
@@ -126,7 +153,10 @@ def test_only_service_role_can_use_the_engine():
         "public.crypto_seconds(timestamptz)",
         "public.asset_price(bigint, timestamptz)",
     ):
-        assert f"revoke all on function {signature} from public, anon, authenticated" in sql
+        assert (
+            f"revoke all on function {signature} from public, anon, authenticated"
+            in sql
+        )
         assert f"grant execute on function {signature} to service_role" in sql
     assert "revoke all on public.asset_quotes from public, anon, authenticated" in sql
     assert "grant select on public.asset_quotes to service_role" in sql

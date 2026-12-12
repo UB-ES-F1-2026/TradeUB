@@ -81,10 +81,7 @@ def get_pin_record(
     _require_user_id(user_id)
 
     response = (
-        admin_client.table(PINS_TABLE)
-        .select(columns)
-        .eq("user_id", user_id)
-        .execute()
+        admin_client.table(PINS_TABLE).select(columns).eq("user_id", user_id).execute()
     )
     return response.data[0] if response.data else None
 
@@ -118,7 +115,9 @@ def _seconds_until(locked_until: str | None) -> int | None:
     """Segons que falten per acabar el bloqueig, o None si no n'hi ha."""
     if not locked_until:
         return None
-    remaining = (datetime.fromisoformat(locked_until) - datetime.now(UTC)).total_seconds()
+    remaining = (
+        datetime.fromisoformat(locked_until) - datetime.now(UTC)
+    ).total_seconds()
     return math.ceil(remaining) if remaining > 0 else None
 
 

@@ -22,10 +22,7 @@ def test_positions_table_columns():
     sql = load_sql()
 
     assert "create table if not exists public.positions" in sql
-    assert (
-        "user_id uuid not null references auth.users (id) on delete cascade"
-        in sql
-    )
+    assert "user_id uuid not null references auth.users (id) on delete cascade" in sql
     assert "asset_id bigint not null references public.assets (id)" in sql
     assert "units numeric(20, 8) not null" in sql
     assert "avg_price numeric(18, 6) not null" in sql

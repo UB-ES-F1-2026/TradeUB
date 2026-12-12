@@ -235,7 +235,9 @@ def test_runs_a_single_query_per_request(client, make_token):
     fake_db = _install_fake_assets(main, deps)
 
     client.get(
-        ENDPOINT, params={"q": "apple"}, headers={"Authorization": f"Bearer {make_token()}"}
+        ENDPOINT,
+        params={"q": "apple"},
+        headers={"Authorization": f"Bearer {make_token()}"},
     )
 
     assert fake_db.execute_calls == 1
@@ -245,7 +247,9 @@ def test_short_query_returns_all_assets(client, make_token):
     fake_db = _install_fake_assets(main, deps, [{"name": "Visa"}])
 
     response = client.get(
-        ENDPOINT, params={"q": " V "}, headers={"Authorization": f"Bearer {make_token()}"}
+        ENDPOINT,
+        params={"q": " V "},
+        headers={"Authorization": f"Bearer {make_token()}"},
     )
 
     assert response.status_code == 200
