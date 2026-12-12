@@ -44,7 +44,9 @@ SELL_ERROR = "No s'ha pogut processar la venda. El teu saldo no ha canviat."
 ORDER_NOT_FOUND_ERROR = "Operació no trobada"
 ORDER_ERROR = "No s'ha pogut recuperar l'operació"
 IDEMPOTENCY_KEY_ERROR = "Falta la clau d'idempotència de l'operació."
-IDEMPOTENCY_KEY_REUSED_ERROR = "Aquesta clau ja s'ha fet servir per a una altra operació."
+IDEMPOTENCY_KEY_REUSED_ERROR = (
+    "Aquesta clau ja s'ha fet servir per a una altra operació."
+)
 ORDER_NOT_CANCELLABLE_ERROR = "Aquesta ordre ja no es pot cancel·lar."
 CANCEL_ERROR = "No s'ha pogut cancel·lar l'ordre. Torna-ho a provar."
 ORDER_ASSETS_ERROR = "No s'han pogut recuperar els actius de les ordres"
@@ -72,9 +74,7 @@ def list_order_assets(
         raise HTTPException(status_code=500, detail=ORDER_ASSETS_ERROR) from e
 
     assets_by_id = {
-        row["assets"]["id"]: row["assets"]
-        for row in response.data
-        if row.get("assets")
+        row["assets"]["id"]: row["assets"] for row in response.data if row.get("assets")
     }
     return sorted(
         (
@@ -220,7 +220,9 @@ def create_buy_order(
         if e.code == MIN_AMOUNT_CODE:
             raise HTTPException(status_code=422, detail=MIN_AMOUNT_ERROR) from e
         if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
-            raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
+            raise HTTPException(
+                status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR
+            ) from e
         raise HTTPException(status_code=500, detail=BUY_ERROR) from e
 
 
@@ -271,9 +273,7 @@ def create_sell_order(
         )
     except PostgrestAPIError as e:
         if e.code == INSUFFICIENT_UNITS_CODE:
-            raise HTTPException(
-                status_code=422, detail=INSUFFICIENT_UNITS_ERROR
-            ) from e
+            raise HTTPException(status_code=422, detail=INSUFFICIENT_UNITS_ERROR) from e
         if e.code == ASSET_NOT_FOUND_CODE:
             raise HTTPException(status_code=404, detail=ASSET_NOT_FOUND_ERROR) from e
         if e.code == INVALID_UNITS_CODE:
@@ -281,7 +281,9 @@ def create_sell_order(
         if e.code == MIN_AMOUNT_CODE:
             raise HTTPException(status_code=422, detail=MIN_AMOUNT_ERROR) from e
         if e.code == IDEMPOTENCY_KEY_REUSED_CODE:
-            raise HTTPException(status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR) from e
+            raise HTTPException(
+                status_code=409, detail=IDEMPOTENCY_KEY_REUSED_ERROR
+            ) from e
         raise HTTPException(status_code=500, detail=SELL_ERROR) from e
 
 
@@ -348,9 +350,11 @@ def get_order(
         "commission": row["commission"],
         "total": row["total"],
         "realized_pnl": (
-            str(calculate_realized_pnl(
-                row["total"], row["avg_price_at_execution"], row["units"]
-            ))
+            str(
+                calculate_realized_pnl(
+                    row["total"], row["avg_price_at_execution"], row["units"]
+                )
+            )
             if row["side"] == "venda"
             and row["status"] == "executada"
             and row.get("avg_price_at_execution") is not None
@@ -396,5 +400,7 @@ def cancel_pending_order(
         if e.code == ORDER_NOT_FOUND_CODE:
             raise HTTPException(status_code=404, detail=ORDER_NOT_FOUND_ERROR) from e
         if e.code == ORDER_NOT_PENDING_CODE:
-            raise HTTPException(status_code=409, detail=ORDER_NOT_CANCELLABLE_ERROR) from e
+            raise HTTPException(
+                status_code=409, detail=ORDER_NOT_CANCELLABLE_ERROR
+            ) from e
         raise HTTPException(status_code=500, detail=CANCEL_ERROR) from e

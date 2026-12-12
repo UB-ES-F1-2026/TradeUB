@@ -90,3 +90,12 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report
           retention-days: 7
+
+      # Vídeo de cada test, també quan passen (QA 10, #292)
+      - name: Desar els vídeos
+        if: always() && steps.secrets.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-videos
+          path: frontend/test-results/**/*.webm
+          retention-days: 7

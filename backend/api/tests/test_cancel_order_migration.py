@@ -35,7 +35,8 @@ def test_orders_admit_the_cancelled_state():
     )
     assert (
         "add constraint orders_cancelled_check check ( status <> 'cancellada' or "
-        "(executed_at is null and cash_movement_id is null and rejection_reason is null) )" in sql
+        "(executed_at is null and cash_movement_id is null and rejection_reason is null) )"
+        in sql
     )
 
 
@@ -55,8 +56,14 @@ def test_only_the_users_pending_order_is_cancelled_after_locking_account_and_ord
 def test_only_service_role_can_cancel():
     sql = load_sql()
 
-    assert "revoke all on function public.cancel_order(uuid, uuid) from public, anon, authenticated" in sql
-    assert "grant execute on function public.cancel_order(uuid, uuid) to service_role" in sql
+    assert (
+        "revoke all on function public.cancel_order(uuid, uuid) from public, anon, authenticated"
+        in sql
+    )
+    assert (
+        "grant execute on function public.cancel_order(uuid, uuid) to service_role"
+        in sql
+    )
 
 
 def test_sql_runner_does_not_skip_the_migration():

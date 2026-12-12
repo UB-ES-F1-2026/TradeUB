@@ -35,6 +35,8 @@ modificar-la.
 5. Accions, links i focus usen `--tub-primary*`; pujades, èxit i gràfiques
    usen `--tub-green*`; errors i baixades usen `--tub-danger*`. Sobre fons de
    marca, pujades amb `--tub-green-light` i baixades amb `--tub-danger-light`.
+   Les categories dels gràfics usen `--tub-chart-1` (Accions), `--tub-chart-2`
+   (ETF) i `--tub-chart-3` (Cripto); no s'hi fa servir el verd.
 6. L'idioma de la UI és el català.
 7. Les vistes han de funcionar a 900 px i menys.
 8. Les pantalles amb la barra de navegació fan servir `UiPage` com a contenidor: no es

@@ -238,9 +238,7 @@ def test_save_pin_wrong_current_pin_counts_down_and_locks(
     assert pins.upserted is None
 
 
-def test_save_pin_locked_rejects_correct_current_pin(
-    client, auth, verified, fake_pins
-):
+def test_save_pin_locked_rejects_correct_current_pin(client, auth, verified, fake_pins):
     """Amb el bloqueig actiu no es pot canviar el PIN, encara que l'actual sigui bo."""
     pins = fake_pins(
         pin_hash=hash_pin("1234"), failed_attempts=3, locked_until=_in(300)

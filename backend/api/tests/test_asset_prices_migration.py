@@ -23,7 +23,9 @@ def load_sql(path: Path = PRICES_SQL) -> str:
 
 
 def test_every_catalog_asset_has_volatility_and_drift():
-    catalog = set(re.findall(r"\('[^']+', '([a-z0-9]+)', '[a-z0-9]{12}'", load_sql(CATALOG_SQL)))
+    catalog = set(
+        re.findall(r"\('[^']+', '([a-z0-9]+)', '[a-z0-9]{12}'", load_sql(CATALOG_SQL))
+    )
     params = set(re.findall(r"\('([a-z0-9]+)', 0\.\d{4}, 0\.\d{4}\)", load_sql()))
 
     assert catalog
@@ -33,7 +35,10 @@ def test_every_catalog_asset_has_volatility_and_drift():
 def test_volatility_and_drift_have_defaults_and_ranges():
     sql = load_sql()
 
-    assert "add column if not exists volatility numeric(6, 4) not null default 0.0072" in sql
+    assert (
+        "add column if not exists volatility numeric(6, 4) not null default 0.0072"
+        in sql
+    )
     assert "add column if not exists drift numeric(6, 4) not null default 0.0300" in sql
     assert "check (volatility > 0 and volatility <= 0.05)" in sql
     assert "check (drift >= 0 and drift <= 0.2)" in sql
@@ -75,7 +80,10 @@ def test_price_is_deterministic_on_the_market_clock():
 def test_quotes_view_has_the_contract_columns():
     sql = load_sql()
 
-    assert "create or replace view public.asset_quotes with (security_invoker = true)" in sql
+    assert (
+        "create or replace view public.asset_quotes with (security_invoker = true)"
+        in sql
+    )
     for column in (
         "a.id,",
         "a.name,",
@@ -94,7 +102,10 @@ def test_daily_change_is_against_the_previous_session_close():
     sql = load_sql()
 
     # Last second of the session before the clock's one
-    assert "public.market_time(floor(c.m / 55800.0)::bigint * 55800 - 1)) as previous_close" in sql
+    assert (
+        "public.market_time(floor(c.m / 55800.0)::bigint * 55800 - 1)) as previous_close"
+        in sql
+    )
     assert "round((q.price / q.previous_close - 1) * 100, 2) as daily_change_pct" in sql
 
 
@@ -114,5 +125,8 @@ def test_only_service_role_can_execute():
         "public.asset_price(bigint, timestamptz)",
         "public.market_time(bigint)",
     ):
-        assert f"revoke all on function {signature} from public, anon, authenticated" in sql
+        assert (
+            f"revoke all on function {signature} from public, anon, authenticated"
+            in sql
+        )
         assert f"grant execute on function {signature} to service_role" in sql

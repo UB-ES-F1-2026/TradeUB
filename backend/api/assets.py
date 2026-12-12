@@ -245,9 +245,11 @@ def get_asset_prices(
             reference_at = (
                 now - timedelta(hours=24)
                 if asset["type"] == "cripto"
-                else _session_bounds(_previous_weekday(
-                    (now if asset["market_open"] else end).astimezone(MADRID).date()
-                ))[1]
+                else _session_bounds(
+                    _previous_weekday(
+                        (now if asset["market_open"] else end).astimezone(MADRID).date()
+                    )
+                )[1]
             )
             reference_result = db.rpc(
                 "asset_price",
