@@ -46,10 +46,10 @@ export function formatGainLossPct(pct, amount) {
 // --- Ordre de les posicions (US8.3) ---------------------------------------------------------------------------
 // Opcions del selector «Ordena per»: cada valor és "criteri-sentit"
 export const POSITION_SORT_OPTIONS = [
-  { value: 'value-desc', label: 'Valor de mercat: de més a menys' },
-  { value: 'value-asc', label: 'Valor de mercat: de menys a més' },
-  { value: 'result-desc', label: 'Guany o pèrdua (€): de més a menys' },
-  { value: 'result-asc', label: 'Guany o pèrdua (€): de menys a més' },
+  { value: 'value-desc', label: 'Valor de mercat: més a menys' },
+  { value: 'value-asc', label: 'Valor de mercat: menys a més' },
+  { value: 'result-desc', label: 'Guany o pèrdua (€): més a menys' },
+  { value: 'result-asc', label: 'Guany o pèrdua (€): menys a més' },
   { value: 'name-asc', label: 'Nom: A-Z' },
   { value: 'name-desc', label: 'Nom: Z-A' },
 ]
