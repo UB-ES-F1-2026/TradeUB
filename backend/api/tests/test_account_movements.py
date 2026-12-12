@@ -397,3 +397,14 @@ def test_postgrest_error_returns_500(client, make_token, fake_movements):
 
     assert response.status_code == 500
     assert response.json()["detail"] == "No s'ha pogut recuperar l'historial"
+
+
+def test_card_payment_has_its_concept_and_filter(client, make_token, fake_movements):
+    """US20.1: el pagament amb targeta surt a l'historial i s'hi pot filtrar."""
+    fake = fake_movements(rows=[{**WITHDRAWAL, "type": "targeta", "amount": -2.4}])
+
+    response = get(client, make_token, type="targeta")
+
+    assert response.status_code == 200
+    assert response.json()["movements"][0]["concept"] == "Pagament amb targeta"
+    assert ("eq", "type", "targeta") in fake.calls

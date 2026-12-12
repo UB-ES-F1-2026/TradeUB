@@ -8,6 +8,7 @@ from supabase import Client, PostgrestAPIError
 
 from core.cash_movements import (
     BUY,
+    CARD_PAYMENT,
     DEPOSIT,
     INSUFFICIENT_BALANCE_CODE,
     SELL,
@@ -353,6 +354,8 @@ def movement_concept(row: dict) -> str:
         if row.get("order_id") and row.get("ticker"):
             return f"{label} de {format_units(row['units'])} {row['ticker']}"
         return f"{label} d'actius"
+    if row["type"] == CARD_PAYMENT:
+        return "Pagament amb targeta"
     return "Moviment d'efectiu"
 
 
@@ -360,9 +363,8 @@ def movement_concept(row: dict) -> str:
 def list_movements(
     date_from: date | None = Query(None, alias="from"),
     date_to: date | None = Query(None, alias="to"),
-    movement_type: Literal["ingres", "retirada", "compra", "venda"] | None = Query(
-        None, alias="type"
-    ),
+    movement_type: Literal["ingres", "retirada", "compra", "venda", "targeta"]
+    | None = Query(None, alias="type"),
     asset_id: int | None = Query(None, gt=0),
     movement_status: Literal["executada", "pendent", "cancellada", "rebutjada"]
     | None = Query(None, alias="status"),
