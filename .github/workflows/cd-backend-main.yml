@@ -9,10 +9,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Descarregar repositori
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Iniciar sessió en Azure Container Registry
-        uses: azure/docker-login@v1
+        uses: azure/docker-login@v2
         with:
           login-server: ${{ secrets.REGISTRY_LOGIN_SERVER }}
           username: ${{ secrets.REGISTRY_USERNAME }}
@@ -25,7 +25,7 @@ jobs:
 
       - name: Desplegar en Azure App Service (Main)
         id: deploy
-        uses: azure/webapps-deploy@v2
+        uses: azure/webapps-deploy@v3
         with:
           app-name: 'tradeub'
           images: '${{ secrets.REGISTRY_LOGIN_SERVER }}/backend:prod-${{ github.sha }}'
