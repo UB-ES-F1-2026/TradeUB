@@ -42,10 +42,17 @@ const PENDING = { verificacio: { estat: 'pendent', termes_acceptats: false } }
 // 3 AAPL comprades a 200 €: a 212,86 € valen 638,58 € i guanyen 38,58 € (+6,43 %)
 const APPLE_POSITION = { asset_id: 7, units: '3.00000000', avg_price: '200.000000', price: '210.00' }
 
-function mockAsset(asset, { user = PENDING, positions = [] } = {}) {
+// GET /assets/news (#220): els titulars de la secció de notícies (US17.3)
+const APPLE_NEWS = {
+  id: 1, title: 'La demanda de dispositius intel·ligents marca el ritme del sector tecnològic', sector: 'tecnologia',
+  image_key: 'tecnologia', date: '2026-12-12', asset: { id: 7, ticker: 'AAPL', name: 'Apple Inc.' },
+}
+
+function mockAsset(asset, { user = PENDING, positions = [], news = [] } = {}) {
   apiGet.mockImplementation(async (path) => {
     if (path === '/users/me') return user
     if (path === '/account/positions') return positions
+    if (path === '/assets/news') return news
     if (asset instanceof Error) throw asset
     if (path === `/assets/${asset.ticker}`) return asset
     throw new ApiError(404, "No s'ha trobat l'actiu.")
@@ -85,6 +92,28 @@ describe('AssetDetailView', () => {
     live.quotes.value = {}
     // Cada test comença sense historial de l'app
     window.history.replaceState(null, '', '/')
+  })
+
+  describe('notícies de l\'actiu (US17.3)', () => {
+    it('mostra els titulars de l\'actiu a tota l\'amplada, sota el gràfic', async () => {
+      mockAsset(APPLE, { news: [APPLE_NEWS, { ...APPLE_NEWS, id: 26, title: 'Un altre actiu', asset: { id: 21 } }] })
+      const { wrapper } = await mountDetail()
+
+      const news = wrapper.get('[data-test="asset-news"]')
+      expect(news.findAll('[data-test="news-title"]').map((title) => title.text())).toEqual([APPLE_NEWS.title])
+      // Fora de les columnes del gràfic i de la posició, i després
+      expect(wrapper.get('.asset__columns').find('[data-test="asset-news"]').exists()).toBe(false)
+      const html = wrapper.html()
+      expect(html.indexOf('asset-price-chart-stub')).toBeLessThan(html.indexOf('data-test="asset-news"'))
+    })
+
+    it('sense titulars de l\'actiu, la fitxa es mostra sense la secció', async () => {
+      mockAsset(APPLE)
+      const { wrapper } = await mountDetail()
+
+      expect(wrapper.find('[data-test="asset-name"]').exists()).toBe(true)
+      expect(wrapper.find('[data-test="asset-news"]').exists()).toBe(false)
+    })
   })
 
   describe('dades de l\'actiu (C2)', () => {
