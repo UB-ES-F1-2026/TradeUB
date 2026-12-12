@@ -27,9 +27,10 @@ def test_portfolio_history_uses_security_invoker_and_rls_sources():
     assert "from public.positions as p" in sql
     assert "o.status = 'executada'" in sql
     assert "o.executed_at > series.point_at" in sql
-    assert (
-        "public.portfolio_history_asset_price(portfolio_assets.asset_id, series.point_at)"
-        in sql
+    assert re.search(
+        r"public\.portfolio_history_asset_price\s*\(\s*portfolio_assets\.asset_id\s*,"
+        r"\s*series\.point_at\s*\)",
+        sql,
     )
     assert "select public.asset_price(p_asset_id, p_at)" in sql
     assert (
