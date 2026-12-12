@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import BalanceCard from '../components/BalanceCard.vue'
+import CardForm from '../components/CardForm.vue'
 import DepositForm from '../components/DepositForm.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
 import WithdrawalForm from '../components/WithdrawalForm.vue'
@@ -8,7 +9,7 @@ import { UiAlert, UiPage } from '../components/ui'
 import { useVerificationStore } from '../stores/verification'
 
 // Els moviments d'efectiu només estan disponibles amb la identitat verificada i els termes acceptats (US2.4).
-// El backend també ho comprova a POST /account/deposits i POST /account/withdrawals
+// El backend també ho comprova a POST /account/deposits, POST /account/withdrawals i a la targeta (US20.1)
 const verification = useVerificationStore()
 
 // Fins que no s'ha comprovat l'estat en aquesta visita no es mostra ni el formulari ni l'avís
@@ -42,6 +43,7 @@ onMounted(async () => {
         <DepositForm />
         <WithdrawalForm />
       </div>
+      <CardForm />
     </template>
 
     <VerificationRequired

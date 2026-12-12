@@ -1,12 +1,14 @@
 import { formatCurrency } from './currency'
 
 // Tipus de moviment d'efectiu tal com els retorna GET /account/movements (US3.5). La compra (US6.1) i la venda
-// (US6.2) també mouen efectiu: la compra resta del saldo i la venda hi suma l'import net
+// (US6.2) també mouen efectiu: la compra resta del saldo i la venda hi suma l'import net. El pagament amb la targeta
+// simulada (US20.1) resta del saldo
 export const MOVEMENT_TYPE_LABELS = {
   ingres: 'Ingrés',
   retirada: 'Retirada',
   compra: 'Compra',
   venda: 'Venda',
+  targeta: 'Pagament amb targeta',
 }
 
 // Valor del filtre "Tots": no s'envia cap tipus al backend
@@ -18,6 +20,7 @@ export const MOVEMENT_TYPE_OPTIONS = [
   { value: 'retirada', label: MOVEMENT_TYPE_LABELS.retirada },
   { value: 'compra', label: MOVEMENT_TYPE_LABELS.compra },
   { value: 'venda', label: MOVEMENT_TYPE_LABELS.venda },
+  { value: 'targeta', label: MOVEMENT_TYPE_LABELS.targeta },
 ]
 
 export const movementTypeLabel = (type) => MOVEMENT_TYPE_LABELS[type] ?? type
