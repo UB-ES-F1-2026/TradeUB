@@ -2,7 +2,7 @@
 
 Totes les operacions amb diners ficticis passen per la funció de Postgres
 ``process_cash_movement`` (la versió vigent és a
-supabase/migrations/20261201140000_pending_orders.sql), que bloqueja la fila d'``accounts``, comprova el saldo
+supabase/migrations/20261212140000_cards.sql), que bloqueja la fila d'``accounts``, comprova el saldo
 disponible (el saldo menys les reserves de les ordres pendents), actualitza el saldo i registra el moviment en una
 sola transacció. Si falla, no es desa cap canvi.
 """
@@ -16,6 +16,8 @@ WITHDRAWAL = "retirada"
 # Els registren buy_asset (US6.1) i sell_asset (US6.2) des de Postgres
 BUY = "compra"
 SELL = "venda"
+# El registra pay_with_card (US20.1) des de Postgres
+CARD_PAYMENT = "targeta"
 
 # Codi d'error de process_cash_movement quan el saldo quedaria negatiu
 INSUFFICIENT_BALANCE_CODE = "P0003"
