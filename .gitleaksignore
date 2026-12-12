@@ -1,0 +1,3 @@
+# Falsos positius revisats: UUID de prova de la clau d'idempotència als tests (US6.6)
+ea18168eacd256e31e825979f0a00aa463ded9a6:backend/api/tests/test_orders_buy.py:generic-api-key:33
+ea18168eacd256e31e825979f0a00aa463ded9a6:backend/api/tests/test_orders_sell.py:generic-api-key:33

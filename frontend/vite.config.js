@@ -15,6 +15,8 @@ export default defineConfig({
       include: ['src/**'],
       exclude: ['src/tests/**'],
       reporter: ['text', 'json-summary'],
+      // La CI falla si la cobertura del frontend baixa del 90 %
+      thresholds: { statements: 90, branches: 90, functions: 90, lines: 90 },
     },
   },
 })

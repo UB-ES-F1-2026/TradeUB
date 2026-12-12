@@ -30,4 +30,6 @@ def test_history_view_keeps_authenticated_read_access():
     sql = load_sql()
 
     assert "revoke all on public.account_history from public, anon" in sql
-    assert "grant select on public.account_history to authenticated, service_role" in sql
+    assert (
+        "grant select on public.account_history to authenticated, service_role" in sql
+    )

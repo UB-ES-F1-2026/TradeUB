@@ -32,7 +32,6 @@ def load_current_function() -> str:
     raise AssertionError("No migration defines sell_asset")
 
 
-
 def load_current_execution() -> str:
     """Latest code that executes the sell at once: apply_sell since #203 (US6.6),
     which sell_asset and the opening execution share; before, sell_asset itself."""
@@ -46,6 +45,7 @@ def load_current_execution() -> str:
         if FUNCTION_START in sql:
             return load_current_function()
     raise AssertionError("No migration executes the sell")
+
 
 def test_units_admit_up_to_eight_decimals():
     sql = load_current_function()
@@ -76,7 +76,9 @@ def test_price_comes_from_the_price_engine():
 def test_locks_account_before_position():
     sql = load_current_function()
 
-    account_lock = sql.index("from public.accounts where user_id = p_user_id for update")
+    account_lock = sql.index(
+        "from public.accounts where user_id = p_user_id for update"
+    )
     position_lock = sql.index(
         "from public.positions where user_id = p_user_id and asset_id = p_asset_id for update"
     )

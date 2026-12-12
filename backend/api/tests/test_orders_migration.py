@@ -28,8 +28,7 @@ def test_orders_rls_allows_only_own_reads():
     # the check looks at policies, not at the whole text
     assert sql.count("create policy") == 1
     assert (
-        "revoke insert, update, delete on public.orders from anon, authenticated"
-        in sql
+        "revoke insert, update, delete on public.orders from anon, authenticated" in sql
     )
 
 

@@ -14,9 +14,7 @@ NEWS_SQL = next(MIGRATIONS_DIR.glob("*_asset_news.sql"))
 CATALOG_SQL = next(MIGRATIONS_DIR.glob("*_assets_catalog.sql"))
 CRYPTO_SQL = next(MIGRATIONS_DIR.glob("*_crypto_assets.sql"))
 
-SECTORS = (
-    "'tecnologia', 'semiconductors', 'consum', 'banca', 'energia', 'telecomunicacions', 'indexats', 'cripto'"
-)
+SECTORS = "'tecnologia', 'semiconductors', 'consum', 'banca', 'energia', 'telecomunicacions', 'indexats', 'cripto'"
 # ('TICKER', 'title', 'sector', days_ago) in the seed
 SEED_ROW = re.compile(r"\('([a-z0-9]+)', '((?:[^']|'')+)', '([a-z]+)', (\d+)\)")
 
@@ -28,7 +26,9 @@ def load_sql(path: Path = NEWS_SQL) -> str:
 
 
 def catalog_tickers() -> set[str]:
-    stocks = re.findall(r"\('[^']+', '([a-z0-9]+)', '[a-z0-9]{12}'", load_sql(CATALOG_SQL))
+    stocks = re.findall(
+        r"\('[^']+', '([a-z0-9]+)', '[a-z0-9]{12}'", load_sql(CATALOG_SQL)
+    )
     cryptos = re.findall(r"\('[^']+', '([a-z]+)', null, 'cripto'", load_sql(CRYPTO_SQL))
     return set(stocks) | set(cryptos)
 
@@ -37,7 +37,10 @@ def test_table_has_the_contract_columns_and_checks():
     sql = load_sql()
 
     assert "create table if not exists public.asset_news" in sql
-    assert "asset_id bigint not null references public.assets (id) on delete cascade" in sql
+    assert (
+        "asset_id bigint not null references public.assets (id) on delete cascade"
+        in sql
+    )
     assert "title text not null unique" in sql
     assert f"check ( sector in ({SECTORS}) )" in sql
     assert f"check ( image_key in ({SECTORS}) )" in sql
@@ -50,7 +53,10 @@ def test_only_signed_in_users_can_read_and_nobody_writes_from_the_client():
     assert "alter table public.asset_news enable row level security" in sql
     assert "on public.asset_news for select to authenticated using (true)" in sql
     assert sql.count("create policy") == 1
-    assert "revoke insert, update, delete on public.asset_news from anon, authenticated" in sql
+    assert (
+        "revoke insert, update, delete on public.asset_news from anon, authenticated"
+        in sql
+    )
 
 
 def test_every_catalog_asset_has_a_headline():

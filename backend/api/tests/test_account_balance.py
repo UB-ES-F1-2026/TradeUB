@@ -76,9 +76,19 @@ def test_pending_buys_reserve_part_of_the_balance(client, make_token, fake_table
         {
             "accounts": [ACCOUNT],
             "orders": [
-                {"side": "compra", "asset_id": 7, "units": 2, "reserved_amount": "425.80"},
+                {
+                    "side": "compra",
+                    "asset_id": 7,
+                    "units": 2,
+                    "reserved_amount": "425.80",
+                },
                 {"side": "compra", "asset_id": 9, "units": 1, "reserved_amount": 100},
-                {"side": "venda", "asset_id": 7, "units": "1.00000000", "reserved_amount": None},
+                {
+                    "side": "venda",
+                    "asset_id": 7,
+                    "units": "1.00000000",
+                    "reserved_amount": None,
+                },
             ],
         }
     )
