@@ -1,0 +1,41 @@
+"""Contractes de la migració de l'historial de la cartera."""
+
+import re
+from pathlib import Path
+
+MIGRATION = (
+    Path(__file__).parents[3]
+    / "supabase"
+    / "migrations"
+    / "20261212120000_portfolio_history.sql"
+)
+
+
+def load_sql() -> str:
+    text = MIGRATION.read_text(encoding="utf-8").lower()
+    text = re.sub(r"--[^\n]*", "", text)
+    return re.sub(r"\s+", " ", text)
+
+
+def test_portfolio_history_uses_security_invoker_and_rls_sources():
+    sql = load_sql()
+
+    assert "create or replace function public.portfolio_history(p_range text)" in sql
+    assert "returns table (at timestamptz, value numeric)" in sql
+    assert "security invoker" in sql
+    assert "from public.orders as o" in sql
+    assert "from public.positions as p" in sql
+    assert "o.status = 'executada'" in sql
+    assert "o.executed_at > series.point_at" in sql
+    assert "public.asset_price(portfolio_assets.asset_id, series.point_at)" in sql
+    assert "grant execute on function public.portfolio_history(text) to authenticated" in sql
+
+
+def test_migration_only_changes_function_permissions_and_definitions():
+    sql = load_sql()
+
+    assert "create table" not in sql
+    assert "alter table" not in sql
+    assert "grant execute on function public.market_seconds(timestamptz) to authenticated" in sql
+    assert "grant execute on function public.crypto_seconds(timestamptz) to authenticated" in sql
+    assert "grant execute on function public.asset_price(bigint, timestamptz) to authenticated" in sql

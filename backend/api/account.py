@@ -2,7 +2,7 @@ from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from supabase import Client, PostgrestAPIError
 
@@ -30,6 +30,7 @@ from .deps import (
 router = APIRouter()
 
 REALIZED_PNL_ERROR = "No s'ha pogut recuperar el guany o la pèrdua realitzat"
+PORTFOLIO_HISTORY_ERROR = "No s'ha pogut recuperar l'historial de la cartera"
 
 
 @router.get("/realized-pnl")
@@ -58,6 +59,29 @@ def get_realized_pnl(
             row["total"], row["avg_price_at_execution"], row["units"]
         )
     return {"realized_pnl": f"{total:.2f}", "sales": len(rows)}
+
+
+@router.get(
+    "/portfolio-history", dependencies=[Depends(require_verified_user)]
+)
+def get_portfolio_history(
+    response: Response,
+    range: Literal["1D", "1S", "1M", "1A"] = Query(default="1D"),
+    db: Client = Depends(get_user_client),
+):
+    """Retorna el valor de mercat històric de les posicions (US8.6)."""
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        result = db.rpc("portfolio_history", {"p_range": range}).execute()
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=PORTFOLIO_HISTORY_ERROR) from e
+
+    return {
+        "points": [
+            {"at": point["at"], "value": f"{Decimal(str(point['value'])):.2f}"}
+            for point in (result.data or [])
+        ]
+    }
 
 
 @router.get("/balance")
