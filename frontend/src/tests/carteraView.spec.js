@@ -22,6 +22,16 @@ vi.mock('../composables/useLivePrices', async () => {
   }
 })
 
+// jsdom no dibuixa en un canvas: el gràfic circular (US8.7) té els seus tests i aquí només importa la llegenda
+vi.mock('chart.js', () => {
+  class Chart {
+    static register() {}
+    update() {}
+    destroy() {}
+  }
+  return { Chart, ArcElement: {}, DoughnutController: {}, Tooltip: {} }
+})
+
 import { ApiError, apiGet } from '../services/api'
 import { PORTFOLIO_LOAD_ERROR } from '../stores/portfolio'
 import CarteraView from '../views/CarteraView.vue'
@@ -159,11 +169,36 @@ describe('CarteraView', () => {
     expect(router.currentRoute.value.fullPath).toBe('/actius/AAPL')
   })
 
+  describe('distribució per tipus (US8.7)', () => {
+    const legend = (wrapper) =>
+      wrapper.findAll('[data-test="allocation-item"]').map((item) => plain(item.findAll('span').map((span) => span.text()).filter(Boolean).join(' ')))
+
+    it('al costat del resum mostra el pes de cada tipus amb el percentatge i el valor', async () => {
+      mockApi(VERIFIED, [apple, world])
+      const { wrapper } = await mountCartera()
+
+      // Accions 420,00 € i ETF 951,00 € de 1.371,00 €: 30,6 % i 69,4 %, sense cripto
+      expect(legend(wrapper)).toEqual(['Accions 30,6 % 420,00 €', 'ETF 69,4 % 951,00 €'])
+    })
+
+    it('segueix el preu en directe', async () => {
+      mockApi(VERIFIED, [apple, world])
+      const { wrapper } = await mountCartera()
+
+      // AAPL a 400,00 €: Accions 1.200,00 € i ETF 951,00 € de 2.151,00 €
+      live.quotes.value = { 7: { price: '400.00', market_open: true } }
+      await flushPromises()
+
+      expect(legend(wrapper)).toEqual(['Accions 55,8 % 1.200,00 €', 'ETF 44,2 % 951,00 €'])
+    })
+  })
+
   it('sense posicions convida a explorar actius i no mostra el resum', async () => {
     mockApi(VERIFIED, [])
     const { wrapper, router } = await mountCartera()
 
     expect(wrapper.find('[data-test="portfolio-summary"]').exists()).toBe(false)
+    expect(wrapper.find('[data-test="allocation-chart"]').exists()).toBe(false)
 
     const empty = wrapper.get('[data-test="positions-empty"]')
     expect(empty.text()).toContain('Encara no tens cap inversió.')
