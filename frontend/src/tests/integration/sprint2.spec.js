@@ -15,6 +15,12 @@ vi.mock('../../services/supabase', () => ({
   },
 }))
 
+// Amb el cercador buit es mostren els destacats (US5.5): aquí són tot el catàleg simulat, en l'ordre del backend
+vi.mock('../../utils/assets', async (importOriginal) => ({
+  ...(await importOriginal()),
+  FEATURED_TICKERS: ['AAPL', 'IWDA', 'MSFT'],
+}))
+
 import App from '../../App.vue'
 import router from '../../router'
 import { useAuthStore } from '../../stores/auth'
@@ -365,7 +371,7 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     await flushPromises()
   }
 
-  it("sense text mostra tot el catàleg ordenat per nom, amb ticker i tipus", async () => {
+  it("sense text mostra els destacats, amb ticker i tipus", async () => {
     await mountAt('/actius')
 
     await vi.waitFor(() => expect(names()).toEqual(['Apple Inc.', 'iShares Core MSCI World', 'Microsoft Corp.']))
@@ -431,6 +437,7 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     await mountAt('/actius')
 
     await vi.waitFor(() => expect(names()).toHaveLength(3))
+    await search('apple')
     const apple = wrapper.findAll('[data-test="asset-result"]')[0]
     expect(apple.get('[data-test="asset-price"]').text()).toBe('No disponible')
     expect(apple.get('[data-test="asset-change"]').text()).toBe('No disponible')

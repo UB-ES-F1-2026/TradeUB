@@ -8,6 +8,13 @@ vi.mock('../services/api', async (importOriginal) => ({
   apiGet: vi.fn(),
 }))
 
+// Els destacats (US5.5) són els actius d'aquests fitxers, en aquest ordre: així, amb el cercador buit, la llista
+// mostra els actius de cada test
+vi.mock('../utils/assets', async (importOriginal) => ({
+  ...(await importOriginal()),
+  FEATURED_TICKERS: ['AAPL', 'IWDA', 'BTC', 'TEF'],
+}))
+
 import { apiGet, ApiError } from '../services/api'
 import AssetSearch from '../components/AssetSearch.vue'
 import { SEARCH_DELAY_MS } from '../utils/assets'
@@ -66,7 +73,7 @@ describe('AssetSearch', () => {
     expect(results(wrapper)).toHaveLength(1)
   })
 
-  it('en obrir-se mostra tot el catàleg amb el tipus traduït', async () => {
+  it('en obrir-se mostra els destacats amb el tipus traduït', async () => {
     apiGet.mockResolvedValue([APPLE, MSCI])
     const wrapper = mount(AssetSearch)
     await flushPromises()
@@ -112,7 +119,7 @@ describe('AssetSearch', () => {
   it('si falta una dada de la cotització, aquell camp mostra "No disponible"', async () => {
     apiGet.mockResolvedValue([{ ...APPLE, price: null, price_at: null, daily_change_pct: null }])
     const wrapper = mount(AssetSearch)
-    await flushPromises()
+    await typeAndWait(wrapper, 'apple')
 
     expect(wrapper.get('[data-test="asset-price"]').text()).toBe('No disponible')
     expect(wrapper.get('[data-test="asset-change"]').text()).toBe('No disponible')
@@ -326,6 +333,60 @@ describe('AssetSearch', () => {
       await vi.advanceTimersByTimeAsync(3000)
 
       expect(apiGet).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('destacats amb el cercador buit (US5.5)', () => {
+    const ETH = { id: 22, name: 'Ethereum', ticker: 'ETH', type: 'cripto', price: 3000, price_at: AT, daily_change_pct: 0.5, market_open: true }
+    const tab = (wrapper, label) => wrapper.findAll('[role="tab"]').find((t) => t.text() === label)
+    const tickers = (wrapper) => wrapper.findAll('.assets__ticker').map((t) => t.text())
+
+    it("mostra només els destacats, en l'ordre de la configuració", async () => {
+      apiGet.mockResolvedValue([TEF, ETH, BTC, APPLE])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.find('[data-test="featured-title"]').text()).toBe('Destacats')
+      expect(tickers(wrapper)).toEqual(['AAPL', 'BTC', 'TEF'])
+    })
+
+    it('a cada pestanya mostra els destacats del tipus', async () => {
+      apiGet.mockResolvedValue([APPLE, MSCI, BTC, TEF])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      await tab(wrapper, 'Accions').trigger('click')
+      expect(tickers(wrapper)).toEqual(['AAPL', 'TEF'])
+      await tab(wrapper, 'Cripto').trigger('click')
+      expect(tickers(wrapper)).toEqual(['BTC'])
+    })
+
+    it('si falta la cotització mostra "Preu no disponible"', async () => {
+      apiGet.mockResolvedValue([{ ...APPLE, price: null, price_at: null, daily_change_pct: null }])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.get('[data-test="asset-price"]').text()).toBe('Preu no disponible')
+    })
+
+    it('cada destacat obre la fitxa', async () => {
+      apiGet.mockResolvedValue([APPLE])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+
+      expect(wrapper.getComponent(RouterLinkStub).props('to')).toEqual({ name: 'actiu', params: { ticker: 'AAPL' } })
+    })
+
+    it('en escriure, els destacats deixen pas als resultats', async () => {
+      apiGet.mockResolvedValue([APPLE, BTC])
+      const wrapper = mount(AssetSearch)
+      await flushPromises()
+      apiGet.mockResolvedValue([ETH])
+
+      await typeAndWait(wrapper, 'eth')
+
+      expect(wrapper.find('[data-test="featured-title"]').exists()).toBe(false)
+      expect(tickers(wrapper)).toEqual(['ETH'])
     })
   })
 })
