@@ -22,12 +22,17 @@ router = APIRouter()
 NOTIFICATIONS_TABLE = "notifications"
 NOTIFICATIONS_COLUMNS = (
     "id, kind, created_at, read_at, order_id, "
-    "orders(side, units, rejection_reason, assets(ticker))"
+    "orders(side, units, rejection_reason, assets(ticker)), "
+    "price_alerts(target_price, direction, assets(ticker))"
 )
 
 NOTIFICATIONS_ERROR = "No s'han pogut recuperar els avisos"
 UNREAD_COUNT_ERROR = "No s'ha pogut recuperar el nombre d'avisos sense llegir"
 MARK_READ_ERROR = "No s'han pogut marcar els avisos com a llegits"
+
+
+def _price_alert_ticker(alert: dict | None) -> str | None:
+    return ((alert or {}).get("assets") or {}).get("ticker")
 
 
 @router.get("")
@@ -43,7 +48,9 @@ def list_notifications(
 
     Returns:
         ``{"notifications": [...]}``. Cada avís té ``id``, ``created_at``,
-        ``text``, ``order_id`` (null als de seguretat) i ``read``.
+        ``text``, ``order_id`` (null si no és d'una ordre), ``ticker``
+        (l'actiu d'una alerta de preu, per obrir-ne la fitxa; null en els
+        altres) i ``read``.
 
     Raises:
         HTTPException: 500 si no es poden llegir els avisos.
@@ -66,8 +73,11 @@ def list_notifications(
             {
                 "id": row["id"],
                 "created_at": row["created_at"],
-                "text": notification_text(row["kind"], row.get("orders")),
+                "text": notification_text(
+                    row["kind"], row.get("orders"), row.get("price_alerts")
+                ),
                 "order_id": row.get("order_id"),
+                "ticker": _price_alert_ticker(row.get("price_alerts")),
                 "read": row.get("read_at") is not None,
             }
             for row in response.data

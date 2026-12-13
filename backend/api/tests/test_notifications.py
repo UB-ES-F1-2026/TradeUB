@@ -31,6 +31,20 @@ EXECUTED = {
         "rejection_reason": None,
         "assets": {"ticker": "AAPL"},
     },
+    "price_alerts": None,
+}
+PRICE_ALERT = {
+    "id": "n3",
+    "kind": "alerta_preu",
+    "created_at": "2026-12-13T10:00:00+00:00",
+    "read_at": None,
+    "order_id": None,
+    "orders": None,
+    "price_alerts": {
+        "target_price": "250.00",
+        "direction": "puja",
+        "assets": {"ticker": "AAPL"},
+    },
 }
 PASSWORD = {
     "id": "n1",
@@ -39,6 +53,7 @@ PASSWORD = {
     "read_at": "2026-12-06T19:00:00+00:00",
     "order_id": None,
     "orders": None,
+    "price_alerts": None,
 }
 
 
@@ -115,6 +130,7 @@ def test_list_returns_text_and_read_flag_newest_first(client, make_token, fake_d
                 "created_at": "2026-12-07T09:00:00+00:00",
                 "text": "S'ha executat la teva ordre de compra de 3 AAPL.",
                 "order_id": ORDER_ID,
+                "ticker": None,
                 "read": False,
             },
             {
@@ -122,6 +138,7 @@ def test_list_returns_text_and_read_flag_newest_first(client, make_token, fake_d
                 "created_at": "2026-12-06T18:00:00+00:00",
                 "text": "S'ha canviat la contrasenya.",
                 "order_id": None,
+                "ticker": None,
                 "read": True,
             },
         ]
@@ -142,6 +159,34 @@ def test_list_reads_the_order_with_the_user_client(client, make_token, fake_db):
 
     select = next(call for call in fake.calls if call[0] == "select")
     assert "orders(side, units, rejection_reason, assets(ticker))" in select[1][0]
+
+
+def test_list_price_alert_notice_has_the_text_and_the_ticker(
+    client, make_token, fake_db
+):
+    fake_db(rows=[PRICE_ALERT])
+
+    response = client.get(ENDPOINT, headers=auth(make_token))
+
+    assert response.json()["notifications"] == [
+        {
+            "id": "n3",
+            "created_at": "2026-12-13T10:00:00+00:00",
+            "text": "AAPL ha pujat fins a 250,00 €, el preu de la teva alerta.",
+            "order_id": None,
+            "ticker": "AAPL",
+            "read": False,
+        }
+    ]
+
+
+def test_list_reads_the_price_alert_with_the_user_client(client, make_token, fake_db):
+    fake = fake_db()
+
+    client.get(ENDPOINT, headers=auth(make_token))
+
+    select = next(call for call in fake.calls if call[0] == "select")
+    assert "price_alerts(target_price, direction, assets(ticker))" in select[1][0]
 
 
 def test_list_without_notifications_is_empty(client, make_token, fake_db):
