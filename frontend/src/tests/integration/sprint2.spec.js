@@ -15,6 +15,12 @@ vi.mock('../../services/supabase', () => ({
   },
 }))
 
+// Amb el cercador buit es mostren els destacats (US5.5): aquí són tot el catàleg simulat, en l'ordre del backend
+vi.mock('../../utils/assets', async (importOriginal) => ({
+  ...(await importOriginal()),
+  FEATURED_TICKERS: ['AAPL', 'IWDA', 'MSFT'],
+}))
+
 import App from '../../App.vue'
 import router from '../../router'
 import { useAuthStore } from '../../stores/auth'
@@ -225,8 +231,10 @@ describe('Acceptació Sprint 2: ingrés i historial (US3.2 + US3.5)', () => {
       const notice = wrapper.find('[data-test="verification-required"]')
       expect(notice.text()).toContain('Compte no verificat')
       expect(wrapper.find('form').exists()).toBe(false)
-      // No es demana res del compte: l'estat de verificació ja diu que no pot operar
-      expect(fetchMock.mock.calls.every(([url]) => String(url).endsWith('/users/me'))).toBe(true)
+      // No es demana res del compte: l'estat de verificació ja diu que no pot operar.
+      // El comptador d'avisos de la barra (US11.1) sí que es demana: és per a tots els registrats
+      const permeses = ['/users/me', '/notifications/unread-count']
+      expect(fetchMock.mock.calls.every(([url]) => permeses.some((p) => String(url).endsWith(p)))).toBe(true)
 
       await notice.findAll('button').find((b) => b.text() === "Verifica't").trigger('click')
       await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/onboarding'))
@@ -365,7 +373,7 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     await flushPromises()
   }
 
-  it("sense text mostra tot el catàleg ordenat per nom, amb ticker i tipus", async () => {
+  it("sense text mostra els destacats, amb ticker i tipus", async () => {
     await mountAt('/actius')
 
     await vi.waitFor(() => expect(names()).toEqual(['Apple Inc.', 'iShares Core MSCI World', 'Microsoft Corp.']))
@@ -431,6 +439,7 @@ describe('Acceptació Sprint 2: cercar actius (US5.1 + US5.3)', () => {
     await mountAt('/actius')
 
     await vi.waitFor(() => expect(names()).toHaveLength(3))
+    await search('apple')
     const apple = wrapper.findAll('[data-test="asset-result"]')[0]
     expect(apple.get('[data-test="asset-price"]').text()).toBe('No disponible')
     expect(apple.get('[data-test="asset-change"]').text()).toBe('No disponible')
