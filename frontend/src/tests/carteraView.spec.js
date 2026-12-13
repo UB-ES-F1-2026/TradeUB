@@ -26,10 +26,16 @@ vi.mock('../composables/useLivePrices', async () => {
 vi.mock('chart.js', () => {
   class Chart {
     static register() {}
+    constructor(canvas, config) {
+      this.data = config.data
+    }
     update() {}
     destroy() {}
   }
-  return { Chart, ArcElement: {}, DoughnutController: {}, Tooltip: {} }
+  return {
+    Chart, ArcElement: {}, DoughnutController: {}, Tooltip: {}, // distribució (US8.7)
+    CategoryScale: {}, Filler: {}, LinearScale: {}, LineController: {}, LineElement: {}, PointElement: {}, // evolució (US8.6)
+  }
 })
 
 import { ApiError, apiGet } from '../services/api'
@@ -50,10 +56,11 @@ const world = {
 const NO_SALES = { realized_pnl: '0.00', sales: 0 }
 
 // /users/me dona l'estat de verificació; /account/positions, les posicions, i /account/realized-pnl, el resultat de
-// les vendes (US8.8). Un Error es llança en lloc de retornar-lo
-function mockApi(user, positions, realized = NO_SALES) {
+// les vendes (US8.8). Un Error es llança en lloc de retornar-lo. L'historial (US8.6) són els punts del gràfic
+function mockApi(user, positions, realized = NO_SALES, history = []) {
   apiGet.mockImplementation(async (path) => {
     if (path === '/users/me') return user
+    if (path.startsWith('/account/portfolio-history')) return { points: history }
     const response = path === '/account/realized-pnl' ? realized : positions
     if (response instanceof Error) throw response
     return response
@@ -154,6 +161,42 @@ describe('CarteraView', () => {
     expect(plain(wrapper.get('[data-test="summary-value"]').text())).toBe('2.151,00 €')
     expect(plain(wrapper.get('[data-test="summary-invested"]').text())).toBe('1.350,00 €')
     expect(plain(wrapper.get('[data-test="summary-result"]').text())).toBe('+801,00 € +59,33 %')
+  })
+
+  describe('evolució de la cartera (US8.6)', () => {
+    const HISTORY = [
+      { at: '2026-12-14T11:36:00+00:00', value: '1360.00' },
+      { at: '2026-12-14T11:37:00+00:00', value: '1371.00' },
+    ]
+
+    it('va entre el resum i la taula de posicions, i segueix el valor total en directe', async () => {
+      mockApi(VERIFIED, [apple, world], NO_SALES, HISTORY)
+      const { wrapper } = await mountCartera()
+
+      const html = wrapper.html()
+      const order = ['data-test="allocation-chart"', 'data-test="portfolio-history"', 'data-test="positions-sort"']
+        .map((mark) => html.indexOf(mark))
+      expect(order).not.toContain(-1)
+      expect(order).toEqual([...order].sort((a, b) => a - b))
+
+      // AAPL a 400,00 €: el valor total passa a 2.151,00 €
+      live.quotes.value = { 7: { price: '400.00', price_at: '2026-12-14T11:38:05+00:00', market_open: true } }
+      await flushPromises()
+      expect(plain(wrapper.get('[data-test="summary-value"]').text())).toBe('2.151,00 €')
+      expect(wrapper.getComponent({ name: 'PriceChart' }).props('points').map((point) => point.price))
+        .toEqual([1360, 1371, 2151])
+    })
+
+    it('sense historial o sense posicions no surt', async () => {
+      mockApi(VERIFIED, [apple])
+      const withPosition = await mountCartera()
+      expect(withPosition.wrapper.find('[data-test="portfolio-history"]').exists()).toBe(false)
+
+      mockApi(VERIFIED, [], NO_SALES, HISTORY)
+      setActivePinia(createPinia())
+      const empty = await mountCartera()
+      expect(empty.wrapper.find('[data-test="portfolio-history"]').exists()).toBe(false)
+    })
   })
 
   describe('selector «Ordena per» (US8.3)', () => {
