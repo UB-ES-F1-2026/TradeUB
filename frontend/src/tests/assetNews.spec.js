@@ -82,13 +82,32 @@ describe('AssetNews (US17.3)', () => {
     expect(card.get('[data-test="news-simulated"]').text()).toBe('Notícia simulada')
   })
 
-  it('a la fitxa els titulars no s\'obren: no són botons ni enllaços (C2)', async () => {
-    apiGet.mockResolvedValue(NEWS)
+  // US17.4: a la fitxa del mateix actiu, el botó de la fitxa només tanca el detall (C2)
+  it('en prémer un titular obre el detall, i el botó de la fitxa només el tanca', async () => {
+    apiGet.mockImplementation(async (path) => (path === '/assets/news' ? NEWS : { ...NEWS[2], body: 'El cos.' }))
 
     const wrapper = await mountNews()
+    await wrapper.findAll('[data-test="asset-news-open"]')[1].trigger('click')
+    await flushPromises()
 
-    expect(wrapper.find('[data-test="asset-news"] button').exists()).toBe(false)
-    expect(wrapper.find('[data-test="asset-news"] a').exists()).toBe(false)
+    expect(apiGet).toHaveBeenCalledWith('/assets/news/2')
+    expect(wrapper.get('[data-test="ui-dialog"] h2').text()).toBe(NEWS[2].title)
+    expect(wrapper.get('[data-test="news-detail-body"]').text()).toBe('El cos.')
+
+    await wrapper.get('[data-test="news-detail-asset"]').trigger('click')
+    expect(wrapper.find('[data-test="news-detail"]').exists()).toBe(false)
+    expect(titles(wrapper)).toHaveLength(3)
+  })
+
+  it('en canviar d\'actiu es tanca el detall', async () => {
+    apiGet.mockImplementation(async (path) => (path === '/assets/news' ? NEWS : { body: 'El cos.' }))
+
+    const wrapper = await mountNews()
+    await wrapper.get('[data-test="asset-news-open"]').trigger('click')
+    await wrapper.setProps({ assetId: BITCOIN.id })
+    await flushPromises()
+
+    expect(wrapper.find('[data-test="news-detail"]').exists()).toBe(false)
   })
 
   it('si l\'actiu no té cap titular, la secció no surt', async () => {
