@@ -93,6 +93,13 @@ function clearMessages() {
   investment.value = ''
 }
 
+// Si l'usuari canvia el comerç o l'import, és un altre pagament i porta una clau nova, com a la compra. No pot anar a
+// clearMessages, que també es crida en pagar: tornar a enviar el mateix pagament ha de conservar la clau
+function onPaymentEdited() {
+  clearMessages()
+  idempotencyKey.value = null
+}
+
 // Els 422 (saldo insuficient, targeta sense activar) i el 403 porten el missatge en català; la resta vol dir que
 // el saldo no ha canviat
 function serverMessage(e) {
@@ -251,7 +258,7 @@ async function pay() {
           placeholder="Cafeteria de la facultat"
           :error="merchantError"
           data-test="card-merchant"
-          @update:model-value="clearMessages"
+          @update:model-value="onPaymentEdited"
         />
         <UiInput
           v-model="amount"
@@ -260,7 +267,7 @@ async function pay() {
           placeholder="0,00"
           :error="amountError"
           data-test="card-amount"
-          @update:model-value="clearMessages"
+          @update:model-value="onPaymentEdited"
         >
           <template #trailing>
             €

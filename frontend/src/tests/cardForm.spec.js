@@ -121,6 +121,22 @@ describe('CardForm', () => {
     expect(wrapper.text()).toContain("No s'ha pogut processar el pagament. El teu saldo no ha canviat.")
   })
 
+  it("després d'un error, reintentar el mateix pagament conserva la clau d'idempotència i canviar-lo en genera una de nova", async () => {
+    apiPost.mockRejectedValue(new TypeError('Failed to fetch'))
+    const wrapper = await mountCard({ asset: SAN, round_up_pending: '0' })
+
+    await pay(wrapper, 'Llibreria', '3')
+    await wrapper.get('[data-test="card-payment"]').trigger('submit')
+    await flushPromises()
+    await wrapper.get('[data-test="card-amount"]').setValue('4')
+    await wrapper.get('[data-test="card-payment"]').trigger('submit')
+    await flushPromises()
+
+    const [first, retry, edited] = apiPost.mock.calls.map(([, , headers]) => headers['Idempotency-Key'])
+    expect(retry).toBe(first)
+    expect(edited).not.toBe(first)
+  })
+
   it.each([
     ['executada', `s'han invertit ${formatCurrency(1.15)} en SAN.`],
     ['pendent', `la compra de ${formatCurrency(1.15)} en SAN queda pendent fins a l'obertura del mercat.`],
