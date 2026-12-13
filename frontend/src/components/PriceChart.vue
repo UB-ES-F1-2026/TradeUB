@@ -113,12 +113,24 @@ function options(colors) {
   }
 }
 
-onMounted(() => {
+function draw() {
   const colors = tokens()
   chart = new Chart(canvas.value, {
     type: 'line',
     data: { labels: props.points.map((point) => point.at), datasets: datasets(colors) },
     options: options(colors),
+  })
+}
+
+onMounted(() => {
+  draw()
+  // Chart.js guarda l'amplada de les etiquetes de l'eix. Si la font encara s'està carregant, les mesura amb una altra i
+  // queden tallades: quan ja hi és, es torna a crear. jsdom (tests) no té document.fonts
+  if (document.fonts?.status !== 'loading') return
+  document.fonts.ready.then(() => {
+    if (!chart) return
+    chart.destroy()
+    draw()
   })
 })
 
