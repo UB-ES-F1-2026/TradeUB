@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useAccountStore } from '../stores/account'
 import { ApiError, apiGet, apiPost, apiPut } from '../services/api'
-import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiSelect } from './ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiInput, UiLogo, UiSelect } from './ui'
 import { formatCurrency } from '../utils/currency'
 import { parseAmount } from '../utils/deposit'
 import {
@@ -151,16 +151,15 @@ async function pay() {
     <div
       class="card__visual tub-on-dark"
       :class="{ 'card__visual--inactive': !isActive }"
-      role="img"
-      :aria-label="isActive ? `Targeta simulada de TradeUB, arrodoniments en ${asset.ticker}` : 'Targeta simulada de TradeUB, sense activar'"
+      aria-hidden="true"
       data-test="card-visual"
     >
       <div class="card__visual-top">
-        <img
-          class="card__visual-logo"
-          src="/brand/logo-white.svg"
-          alt=""
-        >
+        <!-- Decoratiu: la mateixa informació surt al resum de sota -->
+        <UiLogo
+          size="sm"
+          tabindex="-1"
+        />
         <svg
           class="card__visual-contactless"
           viewBox="0 0 24 24"
@@ -357,8 +356,9 @@ async function pay() {
   justify-content: space-between;
   gap: var(--tub-space-3);
 }
-.card__visual-logo {
-  height: 22px;
+/* Una mica més petit que UiLogo sm, com al logotip d'una targeta */
+.card__visual :deep(.ui-logo) {
+  --h: 22px;
 }
 .card__visual-contactless {
   width: 22px;
