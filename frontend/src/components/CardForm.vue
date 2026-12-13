@@ -147,6 +147,38 @@ async function pay() {
       {{ formatCurrency(ROUND_UP_INVEST_THRESHOLD) }}.
     </p>
 
+    <!-- Dibuix de la targeta, sense número real: és simulada -->
+    <div
+      class="card__visual tub-on-dark"
+      :class="{ 'card__visual--inactive': !isActive }"
+      role="img"
+      :aria-label="isActive ? `Targeta simulada de TradeUB, arrodoniments en ${asset.ticker}` : 'Targeta simulada de TradeUB, sense activar'"
+      data-test="card-visual"
+    >
+      <div class="card__visual-top">
+        <img
+          class="card__visual-logo"
+          src="/brand/logo-white.svg"
+          alt=""
+        >
+        <svg
+          class="card__visual-contactless"
+          viewBox="0 0 24 24"
+          aria-hidden="true"
+        >
+          <path d="M8 7a7 7 0 0 1 0 10M12 4a11 11 0 0 1 0 16M16 1.5a14 14 0 0 1 0 21" />
+        </svg>
+      </div>
+      <span class="card__visual-chip" />
+      <p class="card__visual-number tabular">
+        •••• •••• •••• ••••
+      </p>
+      <div class="card__visual-bottom">
+        <span>{{ isActive ? `Arrodoniments · ${asset.ticker}` : 'Sense activar' }}</span>
+        <span class="card__visual-brand">Simulada</span>
+      </div>
+    </div>
+
     <p
       v-if="status === 'loading'"
       class="card__muted"
@@ -301,6 +333,62 @@ async function pay() {
 .card__summary dd {
   margin: 0;
   font-weight: 600;
+}
+/* Proporció d'una targeta real (ISO/IEC 7810 ID-1) */
+.card__visual {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  width: 100%;
+  max-width: 340px;
+  aspect-ratio: 1.586;
+  padding: var(--tub-space-5);
+  border-radius: var(--tub-radius-lg);
+  background: var(--tub-gradient-brand);
+  box-shadow: var(--tub-shadow-card);
+}
+.card__visual--inactive {
+  opacity: 0.6;
+}
+.card__visual-top,
+.card__visual-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--tub-space-3);
+}
+.card__visual-logo {
+  height: 22px;
+}
+.card__visual-contactless {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.card__visual-chip {
+  width: 42px;
+  height: 32px;
+  border-radius: var(--tub-radius-sm);
+  background: linear-gradient(135deg, var(--tub-text-on-dark-muted), var(--tub-text-on-dark-faint));
+}
+.card__visual-number {
+  margin: 0;
+  font-size: var(--tub-text-lg);
+  letter-spacing: var(--tub-tracking-wide);
+}
+.card__visual-bottom {
+  font-size: var(--tub-text-xs);
+  color: var(--tub-text-on-dark-muted);
+  text-transform: uppercase;
+  letter-spacing: var(--tub-tracking-wide);
+}
+.card__visual-brand {
+  font-weight: 700;
+  font-style: italic;
+  color: var(--tub-text-on-dark);
 }
 
 @media (max-width: 900px) {

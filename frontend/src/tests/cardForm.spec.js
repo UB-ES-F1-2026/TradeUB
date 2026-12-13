@@ -50,6 +50,7 @@ describe('CardForm', () => {
     const options = wrapper.findAll('[data-test="card-asset"] option').map((o) => o.text())
     expect(options).toEqual(['Selecciona una opció', 'Banco Santander (SAN)', 'Bitcoin (BTC)'])
     expect(wrapper.find('[data-test="card-payment"]').exists()).toBe(false)
+    expect(wrapper.get('[data-test="card-visual"]').text()).toContain('Sense activar')
 
     await wrapper.get('[data-test="card-activate"]').trigger('submit')
     await flushPromises()
@@ -64,6 +65,7 @@ describe('CardForm', () => {
     expect(wrapper.get('[data-test="card-asset-name"]').text()).toBe('Banco Santander (SAN)')
     expect(wrapper.get('[data-test="card-round-up"]').text()).toBe(formatCurrency(0))
     expect(wrapper.find('[data-test="card-payment"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="card-visual"]').text()).toContain('Arrodoniments · SAN')
   })
 
   it("amb la targeta activada, un pagament descompta el saldo i mostra l'arrodoniment acumulat", async () => {
