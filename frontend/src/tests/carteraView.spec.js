@@ -156,6 +156,67 @@ describe('CarteraView', () => {
     expect(plain(wrapper.get('[data-test="summary-result"]').text())).toBe('+801,00 € +59,33 %')
   })
 
+  describe('selector «Ordena per» (US8.3)', () => {
+    // Valor: 420,00, 951,00 i 500,00 €. Guany: −30,00, +51,00 i +100,00 €
+    const bitcoin = {
+      asset_id: 20, units: '0.01', avg_price: '40000.000000', name: 'Bitcoin', ticker: 'BTC', type: 'cripto',
+      price: '50000.00',
+    }
+    const sortSelect = (wrapper) => wrapper.get('[data-test="positions-sort"]')
+    const order = (wrapper) =>
+      wrapper.findAll('[data-test="position-link"]').map((link) => link.attributes('href').split('/').pop())
+
+    it('per defecte ordena per valor de mercat, de més a menys', async () => {
+      mockApi(VERIFIED, [apple, world, bitcoin])
+      const { wrapper } = await mountCartera()
+
+      const select = sortSelect(wrapper)
+      expect(wrapper.get(`label[for="${select.attributes('id')}"]`).text()).toBe('Ordena per')
+      expect(select.element.value).toBe('value-desc')
+      expect(order(wrapper)).toEqual(['IWDA', 'BTC', 'AAPL'])
+    })
+
+    it.each([
+      ['value-asc', ['AAPL', 'BTC', 'IWDA']],
+      ['result-desc', ['BTC', 'IWDA', 'AAPL']],
+      ['result-asc', ['AAPL', 'IWDA', 'BTC']],
+      ['name-asc', ['AAPL', 'BTC', 'IWDA']],
+      ['name-desc', ['IWDA', 'BTC', 'AAPL']],
+    ])('en triar %s reordena les files', async (value, expected) => {
+      mockApi(VERIFIED, [apple, world, bitcoin])
+      const { wrapper } = await mountCartera()
+      await sortSelect(wrapper).setValue(value)
+
+      expect(order(wrapper)).toEqual(expected)
+    })
+
+    it('un preu nou no mou les files; en canviar el selector s\'ordena amb els preus que es veuen', async () => {
+      mockApi(VERIFIED, [apple, world, bitcoin])
+      const { wrapper } = await mountCartera()
+      await sortSelect(wrapper).setValue('result-desc')
+
+      // AAPL a 400,00 €: el guany passa a +750,00 €, el més gran, però segueix a l'última fila
+      live.quotes.value = { 7: { price: '400.00', market_open: true } }
+      await flushPromises()
+      expect(order(wrapper)).toEqual(['BTC', 'IWDA', 'AAPL'])
+
+      // AAPL val 1.200,00 €, més que IWDA (951,00 €)
+      await sortSelect(wrapper).setValue('value-desc')
+      expect(order(wrapper)).toEqual(['AAPL', 'IWDA', 'BTC'])
+    })
+
+    it('no es recorda en tornar a entrar', async () => {
+      mockApi(VERIFIED, [apple, world, bitcoin])
+      const first = await mountCartera()
+      await sortSelect(first.wrapper).setValue('name-asc')
+      first.wrapper.unmount()
+
+      const { wrapper } = await mountCartera()
+      expect(sortSelect(wrapper).element.value).toBe('value-desc')
+      expect(order(wrapper)).toEqual(['IWDA', 'BTC', 'AAPL'])
+    })
+  })
+
   // US10.1: tota la fila obre la fitxa de l'actiu, i el nom n'és l'enllaç
   it('en prémer una posició obre la fitxa de l\'actiu', async () => {
     mockApi(VERIFIED, [apple, world])
@@ -200,6 +261,7 @@ describe('CarteraView', () => {
     expect(wrapper.find('[data-test="portfolio-summary"]').exists()).toBe(false)
     expect(wrapper.find('[data-test="allocation-chart"]').exists()).toBe(false)
 
+    expect(wrapper.find('[data-test="positions-sort"]').exists()).toBe(false)
     const empty = wrapper.get('[data-test="positions-empty"]')
     expect(empty.text()).toContain('Encara no tens cap inversió.')
     await empty.get('button').trigger('click')
