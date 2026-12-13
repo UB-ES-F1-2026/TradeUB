@@ -111,3 +111,15 @@ export function featuredAssets(assets, tickers) {
   const byTicker = new Map(assets.map((asset) => [asset.ticker, asset]))
   return tickers.flatMap((ticker) => byTicker.get(ticker) ?? []).slice(0, MAX_FEATURED)
 }
+
+// Cerques recents (US5.4): els últims 10 textos confirmats, del més recent al més antic
+export const MAX_RECENT_SEARCHES = 10
+
+// Afegeix una cerca confirmada al principi. Amb menys de 2 caràcters no es desa; si ja hi era (sense comptar
+// majúscules ni espais dels extrems), es puja al principi en lloc de repetir-la
+export function addRecentSearch(searches, text) {
+  const query = (text ?? '').trim()
+  if (query.length < MIN_QUERY_LENGTH) return searches
+  const key = query.toLowerCase()
+  return [query, ...searches.filter((search) => search.toLowerCase() !== key)].slice(0, MAX_RECENT_SEARCHES)
+}
