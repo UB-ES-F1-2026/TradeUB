@@ -3,7 +3,7 @@ import { setActivePinia, createPinia } from 'pinia'
 
 vi.mock('../services/supabase', () => ({ supabase: { auth: {} } }))
 
-import { apiGet, apiPatch, apiPost, apiPut, ApiError } from '../services/api'
+import { apiDelete, apiGet, apiPatch, apiPost, apiPut, ApiError } from '../services/api'
 import { useAuthStore } from '../stores/auth'
 
 const jsonResponse = (body, status = 200) =>
@@ -165,5 +165,21 @@ describe('apiPatch', () => {
     expect(options.headers.Authorization).toBe('Bearer token-prova')
     expect(options.headers['Content-Type']).toBe('application/json')
     expect(JSON.parse(options.body)).toEqual({ nom: 'Anna' })
+  })
+})
+
+describe('apiDelete', () => {
+  it('fa un DELETE amb el token i, amb un 204, retorna null', async () => {
+    setActivePinia(createPinia())
+    useAuthStore().session = { access_token: 'token-prova' }
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }))
+
+    expect(await apiDelete('/alerts/a1')).toBeNull()
+
+    const [url, options] = fetchSpy.mock.calls[0]
+    expect(url).toMatch(/\/alerts\/a1$/)
+    expect(options.method).toBe('DELETE')
+    expect(options.headers.Authorization).toBe('Bearer token-prova')
+    fetchSpy.mockRestore()
   })
 })
