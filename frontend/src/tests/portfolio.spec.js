@@ -11,7 +11,8 @@ import {
   largestRemainderPct,
   marketValue,
   portfolioSummary,
-  sortByMarketValue,
+  POSITION_SORT_OPTIONS,
+  sortPositions,
 } from '../utils/portfolio'
 
 // Els imports arriben del backend com a text
@@ -28,13 +29,37 @@ describe('utils/portfolio', () => {
     expect(gainLossPct(apple)).toBeCloseTo(21.6)
   })
 
-  it('ordena de més valor de mercat a menys sense tocar la llista original', () => {
-    const small = { asset_id: 1, units: 1, avg_price: '10', price: '10' }
-    const big = { asset_id: 2, units: 10, avg_price: '10', price: '10' }
-    const list = [small, apple, big]
+  describe('ordre de les posicions (US8.3)', () => {
+    // Valor: 100, 900 i 90 €. Guany: +20, −100 i 0 €
+    const list = [
+      { name: 'Banco Santander', units: '10', avg_price: '8', price: '10' },
+      { name: 'Àmbit Energia', units: '9', avg_price: '111.111111', price: '100' },
+      { name: 'Zeta', units: '1', avg_price: '90', price: '90' },
+    ]
+    const names = (criterion, direction) => sortPositions(list, criterion, direction).map((p) => p.name)
 
-    expect(sortByMarketValue(list).map((p) => p.asset_id)).toEqual([7, 2, 1])
-    expect(list.map((p) => p.asset_id)).toEqual([1, 7, 2])
+    it.each([
+      ['value', 'desc', ['Àmbit Energia', 'Banco Santander', 'Zeta']],
+      ['value', 'asc', ['Zeta', 'Banco Santander', 'Àmbit Energia']],
+      ['result', 'desc', ['Banco Santander', 'Zeta', 'Àmbit Energia']],
+      ['result', 'asc', ['Àmbit Energia', 'Zeta', 'Banco Santander']],
+      // En català la "À" s'ordena com una "A", i no després de la "Z"
+      ['name', 'asc', ['Àmbit Energia', 'Banco Santander', 'Zeta']],
+      ['name', 'desc', ['Zeta', 'Banco Santander', 'Àmbit Energia']],
+    ])('ordena per %s en sentit %s', (criterion, direction, expected) => {
+      expect(names(criterion, direction)).toEqual(expected)
+    })
+
+    it('no toca la llista original', () => {
+      sortPositions(list, 'name', 'asc')
+      expect(list.map((p) => p.name)).toEqual(['Banco Santander', 'Àmbit Energia', 'Zeta'])
+    })
+
+    it('el selector ofereix els tres criteris en els dos sentits', () => {
+      expect(POSITION_SORT_OPTIONS.map((option) => option.value).sort()).toEqual([
+        'name-asc', 'name-desc', 'result-asc', 'result-desc', 'value-asc', 'value-desc',
+      ])
+    })
   })
 
   it('posa + per al guany i − (signe menys) per a la pèrdua', () => {

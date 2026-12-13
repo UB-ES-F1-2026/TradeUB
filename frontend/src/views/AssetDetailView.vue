@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AssetNews from '../components/AssetNews.vue'
 import AssetPosition from '../components/AssetPosition.vue'
 import AssetPriceChart from '../components/AssetPriceChart.vue'
 import BuyCard from '../components/BuyCard.vue'
@@ -273,6 +274,9 @@ function back() {
             />
           </div>
         </div>
+
+        <!-- Titulars simulats de l'actiu (US17.3), a tota l'amplada i sota el gràfic -->
+        <AssetNews :asset-id="live.id" />
       </template>
     </template>
   </UiPage>
