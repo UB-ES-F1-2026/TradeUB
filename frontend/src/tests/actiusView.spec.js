@@ -175,13 +175,17 @@ describe('ActiusView', () => {
       },
     ]
 
-    // GET /assets i GET /assets/news; news pot ser una llista o un error
-    function mockFeed(news) {
+    // GET /assets, GET /assets/news i GET /assets/news/{id}; news i detail poden ser un error
+    function mockFeed(news, detail = { body: 'Primer paràgraf.\n\nSegon paràgraf.' }) {
       apiGet.mockImplementation(async (path) => {
         if (path === '/assets') return [NVIDIA, TESLA]
         if (path === '/assets/news') {
           if (news instanceof Error) throw news
           return news
+        }
+        if (path.startsWith('/assets/news/')) {
+          if (detail instanceof Error) throw detail
+          return detail
         }
         return { verificacio: { estat: 'pendent', termes_acceptats: false } }
       })
@@ -211,15 +215,33 @@ describe('ActiusView', () => {
       expect(wrapper.findAll('[data-test="market-note"]').length).toBeGreaterThan(0)
     })
 
-    // C4: en prémer un titular s'obre la fitxa de l'actiu relacionat
-    it("en prémer un titular obre la fitxa de l'actiu", async () => {
+    // US17.4 (C1, C2): en prémer un titular s'obre el detall sense canviar de pantalla, i el botó porta a la fitxa
+    it("en prémer un titular obre el detall, i des d'allà la fitxa de l'actiu", async () => {
       mockFeed(HEADLINES)
       const wrapper = await mountActius()
+      expect(wrapper.find('[data-test="news-detail"]').exists()).toBe(false)
 
       await wrapper.findAll('[data-test="market-news"]')[1].trigger('click')
       await flushPromises()
 
+      expect(router.currentRoute.value.fullPath).toBe('/actius')
+      expect(apiGet).toHaveBeenCalledWith('/assets/news/26')
+      expect(wrapper.get('[data-test="ui-dialog"] h2').text()).toBe(HEADLINES[1].title)
+      expect(wrapper.get('[data-test="news-detail-body"]').text()).toContain('Primer paràgraf.')
+
+      await wrapper.get('[data-test="news-detail-asset"]').trigger('click')
+      await flushPromises()
       expect(router.currentRoute.value.fullPath).toBe('/actius/BTC')
+    })
+
+    it('"×" tanca el detall i es queda a Actius', async () => {
+      mockFeed(HEADLINES)
+      const wrapper = await mountActius()
+      await wrapper.get('[data-test="market-news"]').trigger('click')
+      await wrapper.get('[data-test="ui-dialog-close"]').trigger('click')
+
+      expect(wrapper.find('[data-test="news-detail"]').exists()).toBe(false)
+      expect(router.currentRoute.value.fullPath).toBe('/actius')
     })
 
     // Els titulars no canvien durant el dia: a cada volta només es tornen a calcular els avisos
