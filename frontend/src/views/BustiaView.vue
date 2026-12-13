@@ -1,5 +1,6 @@
 <script setup>
 import { onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import OrderDetailDialog from '../components/OrderDetailDialog.vue'
 import { UiAlert, UiCard, UiPage } from '../components/ui'
 import { useNotificationsStore } from '../stores/notifications'
@@ -8,16 +9,32 @@ import { formatMovementDate, formatMovementTime } from '../utils/movements'
 // Bústia (US11.1): els avisos de l'usuari, del més nou al més antic. La veuen tots els usuaris registrats: els avisos
 // de seguretat (contrasenya i PIN) també són per als que encara no s'han verificat
 const inbox = useNotificationsStore()
+const router = useRouter()
 
 // En obrir-la es llegeixen els avisos i es marquen com a llegits; els que eren nous es veuen destacats fins que se
 // surt de la pàgina (C4)
 onMounted(() => inbox.openInbox())
 
-// Els avisos d'una ordre obren el "Detall de l'operació" d'US6.5 (C3). Els de seguretat no s'obren
+// Els avisos d'una ordre obren el "Detall de l'operació" d'US6.5 (C3), i els d'una alerta de preu porten a la fitxa de
+// l'actiu (US15.1). Els de seguretat no s'obren
 const openOrderId = ref(null)
 
+function kindOf(notification) {
+  if (notification.order_id) return 'order'
+  return notification.ticker ? 'alert' : 'security'
+}
+
+// Atributs de la fila segons què fa en prémer-la: obrir un diàleg, anar a la fitxa o res
+const ROW_ATTRS = {
+  order: { role: 'button', tabindex: 0, 'aria-haspopup': 'dialog' },
+  alert: { role: 'link', tabindex: 0 },
+  security: {},
+}
+
 function openNotification(notification) {
-  if (notification.order_id) openOrderId.value = notification.order_id
+  const kind = kindOf(notification)
+  if (kind === 'order') openOrderId.value = notification.order_id
+  if (kind === 'alert') router.push({ name: 'actiu', params: { ticker: notification.ticker } })
 }
 </script>
 
@@ -76,31 +93,37 @@ function openNotification(notification) {
             :class="{ 'inbox__item--unread': !notification.read }"
             data-test="notification"
           >
-            <!-- Un avís d'ordre s'obre amb el clic o el teclat (Retorn i espai), com les files de l'Historial; un de
-                 seguretat només es llegeix -->
+            <!-- Un avís d'ordre o d'alerta s'obre amb el clic o el teclat (Retorn i espai), com les files de l'Historial;
+                 un de seguretat només es llegeix -->
             <div
               class="inbox__row"
-              :class="{ 'inbox__row--openable': notification.order_id }"
-              :role="notification.order_id ? 'button' : undefined"
-              :tabindex="notification.order_id ? 0 : undefined"
-              :aria-haspopup="notification.order_id ? 'dialog' : undefined"
+              :class="{ 'inbox__row--openable': kindOf(notification) !== 'security' }"
+              v-bind="ROW_ATTRS[kindOf(notification)]"
               @click="openNotification(notification)"
               @keydown.enter.prevent="openNotification(notification)"
               @keydown.space.prevent="openNotification(notification)"
             >
               <span
                 class="inbox__icon"
-                :class="notification.order_id ? 'inbox__icon--order' : 'inbox__icon--security'"
+                :class="`inbox__icon--${kindOf(notification)}`"
                 aria-hidden="true"
               >
-                <!-- Ordre: dues fletxes (compra i venda). Seguretat: un cadenat -->
+                <!-- Ordre: dues fletxes (compra i venda). Alerta de preu: una campana. Seguretat: un cadenat -->
                 <svg
-                  v-if="notification.order_id"
+                  v-if="kindOf(notification) === 'order'"
                   viewBox="0 0 24 24"
                   width="20"
                   height="20"
                 >
                   <path d="M7 4v14M3.5 7.5 7 4l3.5 3.5M17 20V6M13.5 16.5 17 20l3.5-3.5" />
+                </svg>
+                <svg
+                  v-else-if="kindOf(notification) === 'alert'"
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                >
+                  <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 21h4" />
                 </svg>
                 <svg
                   v-else
@@ -143,7 +166,7 @@ function openNotification(notification) {
               <span
                 class="inbox__chevron"
                 aria-hidden="true"
-              >{{ notification.order_id ? '›' : '' }}</span>
+              >{{ kindOf(notification) === 'security' ? '' : '›' }}</span>
             </div>
           </li>
         </ul>
@@ -230,6 +253,10 @@ function openNotification(notification) {
 .inbox__icon--order {
   background: var(--tub-info-bg);
   color: var(--tub-info-text);
+}
+.inbox__icon--alert {
+  background: var(--tub-success-bg);
+  color: var(--tub-success-text);
 }
 .inbox__icon--security {
   background: var(--tub-warning-bg);
