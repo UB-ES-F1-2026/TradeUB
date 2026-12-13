@@ -25,7 +25,7 @@ async function mountCompte() {
   await router.isReady()
   // El saldo i el formulari tenen els seus propis tests
   const wrapper = mount(CompteEfectiuView, {
-    global: { plugins: [router], stubs: { BalanceCard: true, DepositForm: true, WithdrawalForm: true } },
+    global: { plugins: [router], stubs: { BalanceCard: true, DepositForm: true, WithdrawalForm: true, CardForm: true } },
   })
   await flushPromises()
   return wrapper
@@ -37,13 +37,14 @@ describe('CompteEfectiuView', () => {
     setActivePinia(createPinia())
   })
 
-  it("amb la identitat verificada i els termes acceptats mostra el saldo i els formularis d'ingrés i de retirada", async () => {
+  it("amb la identitat verificada i els termes acceptats mostra el saldo, els formularis d'ingrés i de retirada i la targeta", async () => {
     apiGet.mockResolvedValue({ verificacio: { estat: 'verificat', termes_acceptats: true } })
     const wrapper = await mountCompte()
 
     expect(wrapper.findComponent({ name: 'BalanceCard' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'DepositForm' }).exists()).toBe(true)
     expect(wrapper.findComponent({ name: 'WithdrawalForm' }).exists()).toBe(true)
+    expect(wrapper.findComponent({ name: 'CardForm' }).exists()).toBe(true)
     expect(wrapper.find('[data-test="verification-required"]').exists()).toBe(false)
   })
 
@@ -54,5 +55,6 @@ describe('CompteEfectiuView', () => {
     expect(wrapper.get('[data-test="verification-required"]').text()).toContain('per ingressar o retirar diners')
     expect(wrapper.findComponent({ name: 'DepositForm' }).exists()).toBe(false)
     expect(wrapper.findComponent({ name: 'WithdrawalForm' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'CardForm' }).exists()).toBe(false)
   })
 })
