@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AllocationChart from '../components/AllocationChart.vue'
+import PortfolioHistoryChart from '../components/PortfolioHistoryChart.vue'
 import PortfolioSummary from '../components/PortfolioSummary.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiPage, UiSelect } from '../components/ui'
@@ -45,8 +46,10 @@ onMounted(async () => {
 // mercat tancat el preu no es mou, i en sortir de la vista el composable s'atura
 const { quotes } = useLivePrices(() => portfolio.positions.map((position) => position.asset_id))
 const withLivePrice = (position) => {
-  const price = quotes.value[position.asset_id]?.price
-  return price == null ? position : { ...position, price }
+  const quote = quotes.value[position.asset_id]
+  if (quote?.price == null) return position
+  // L'hora i l'estat del mercat són per al punt en directe del gràfic d'evolució (US8.6)
+  return { ...position, price: quote.price, price_at: quote.price_at, market_open: quote.market_open }
 }
 
 // Ordre de les files (US8.3). Només es calcula en carregar i en canviar el selector, amb els preus que es veuen en
@@ -152,6 +155,9 @@ const rows = computed(() =>
           />
           <AllocationChart :positions="livePositions" />
         </div>
+
+        <!-- Evolució del valor (US8.6), a tota l'amplada entre el resum i les posicions -->
+        <PortfolioHistoryChart :positions="livePositions" />
 
         <UiCard padding="md">
           <div class="sort">
