@@ -56,7 +56,8 @@ function datasets(colors) {
       backgroundColor: colors.fill,
       borderWidth: 2,
       fill: 'start',
-      pointRadius: 0,
+      // Amb un sol punt no hi ha línia: es dibuixa el punt (US8.6, el primer dia de la cartera)
+      pointRadius: props.points.length === 1 ? 4 : 0,
       pointHoverRadius: 4,
       pointHoverBackgroundColor: colors.line,
       tension: 0,

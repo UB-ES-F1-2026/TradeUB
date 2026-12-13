@@ -69,6 +69,12 @@ describe('PriceChart', () => {
     expect(charts[0].data.datasets[1].data).toEqual([])
   })
 
+  it('amb un sol punt, que no fa cap línia, dibuixa el punt (US8.6)', () => {
+    mountChart({ points: [POINTS[0]] })
+
+    expect(charts[0].data.datasets[0].pointRadius).toBe(4)
+  })
+
   it('el canvas té el nom accessible', () => {
     const wrapper = mountChart({ label: 'Preu de Apple Inc. · 1 dia' })
 
