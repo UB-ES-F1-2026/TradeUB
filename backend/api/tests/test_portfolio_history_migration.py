@@ -7,7 +7,7 @@ MIGRATION = (
     Path(__file__).parents[3]
     / "supabase"
     / "migrations"
-    / "20261212120000_portfolio_history.sql"
+    / "20261213130000_portfolio_history.sql"
 )
 
 
