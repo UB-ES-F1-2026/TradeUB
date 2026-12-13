@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  allocationByType,
   costBasis,
+  formatAllocationPct,
   formatGainLoss,
   formatGainLossPct,
   gainLoss,
   gainLossPct,
   gainLossTrend,
+  largestRemainderPct,
   marketValue,
   portfolioSummary,
   sortByMarketValue,
@@ -76,5 +79,62 @@ describe('utils/portfolio', () => {
 
   it('el resum sense posicions és 0', () => {
     expect(portfolioSummary([])).toEqual({ value: 0, invested: 0, amount: 0, pct: 0 })
+  })
+})
+
+describe('distribució per tipus (US8.7)', () => {
+  const position = (type, units, price) => ({ type, units, avg_price: '1', price })
+
+  it('agrupa el valor de mercat per tipus, en l\'ordre Accions, ETF i Cripto', () => {
+    const allocation = allocationByType([
+      position('cripto', 1, '250.00'),
+      position('accio', 3, '150.00'),
+      position('etf', 2, '50.00'),
+      position('accio', 1, '50.00'),
+    ])
+
+    // Accions 500 €, ETF 100 €, Cripto 250 € → 850 €
+    expect(allocation).toEqual([
+      { type: 'accio', label: 'Accions', value: 500, pct: 58.8 },
+      { type: 'etf', label: 'ETF', value: 100, pct: 11.8 },
+      { type: 'cripto', label: 'Cripto', value: 250, pct: 29.4 },
+    ])
+  })
+
+  it('amb un sol tipus és el 100 % i els tipus sense posicions no hi surten', () => {
+    expect(allocationByType([position('etf', 2, '95.10'), position('etf', 1, '10')])).toEqual([
+      { type: 'etf', label: 'ETF', value: 200.2, pct: 100 },
+    ])
+  })
+
+  it('sense posicions no hi ha distribució', () => {
+    expect(allocationByType([])).toEqual([])
+  })
+
+  it('suma el valor de cada posició ja arrodonit al cèntim, com la llista', () => {
+    // 10,006 € es mostra com 10,01 € a la llista: el tipus en val 20,02 €
+    const [stocks] = allocationByType([position('accio', 1, '10.006'), position('accio', 1, '10.006')])
+    expect(stocks.value).toBe(20.02)
+  })
+
+  it('tres tipus iguals sumen 100,0 % i no 99,9 %', () => {
+    // 33,333… cadascun: tallats donen 99,9 i la dècima que falta va al primer amb el residu més gran
+    expect(largestRemainderPct([1, 1, 1])).toEqual([33.4, 33.3, 33.3])
+  })
+
+  it('reparteix les dècimes que falten als residus més grans', () => {
+    // 1/7, 2/7 i 4/7: 14,285… 28,571… 57,142… → tallats sumen 99,8 i les dues dècimes van als residus més grans
+    const pcts = largestRemainderPct([1, 2, 4])
+    expect(pcts).toEqual([14.3, 28.6, 57.1])
+    expect(pcts.reduce((sum, pct) => sum + pct, 0)).toBeCloseTo(100, 10)
+  })
+
+  it('sense valor total tots els percentatges són 0', () => {
+    expect(largestRemainderPct([0, 0])).toEqual([0, 0])
+  })
+
+  it('mostra el percentatge amb un decimal', () => {
+    expect(plain(formatAllocationPct(58.8))).toBe('58,8 %')
+    expect(plain(formatAllocationPct(100))).toBe('100,0 %')
   })
 })

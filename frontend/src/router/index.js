@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useOnboardingStore } from '../stores/onboarding'
-import { INCOMPLETE_FEATURES_ENABLED } from '../config/features'
 import RegisterView from '../views/RegisterView.vue'
 
 // meta.requiresAuth: ruta privada, cal sessió
@@ -46,7 +45,7 @@ const routes = [
         path: '/bustia',
         name: 'bustia',
         component: () => import('../views/BustiaView.vue'),
-        meta: { requiresAuth: true, enabled: INCOMPLETE_FEATURES_ENABLED }
+        meta: { requiresAuth: true }
     },
     {
         path: '/compte-efectiu',

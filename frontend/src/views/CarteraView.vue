@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import AllocationChart from '../components/AllocationChart.vue'
 import PortfolioSummary from '../components/PortfolioSummary.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
@@ -131,18 +132,13 @@ const rows = computed(() =>
       </template>
 
       <template v-else>
-        <!-- Resum als 2/3 esquerres; el terç dret és per a la distribució de US8.7, que substituirà el placeholder -->
+        <!-- Resum als 2/3 esquerres i distribució per tipus (US8.7) al terç dret, amb els mateixos preus en directe -->
         <div class="overview">
           <PortfolioSummary
             :positions="livePositions"
             :realized="realized"
           />
-          <div
-            class="overview__placeholder"
-            aria-hidden="true"
-          >
-            Espai per a la distribució (US8.7)
-          </div>
+          <AllocationChart :positions="livePositions" />
         </div>
 
         <UiCard padding="md">
@@ -272,17 +268,6 @@ const rows = computed(() =>
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
   gap: var(--tub-space-5);
 }
-.overview__placeholder {
-  display: grid;
-  place-items: center;
-  padding: var(--tub-space-4);
-  border: 1px dashed var(--tub-border-strong);
-  border-radius: var(--tub-radius-xl);
-  background: var(--tub-surface);
-  color: var(--tub-text-muted);
-  font-size: var(--tub-text-sm);
-  text-align: center;
-}
 
 .positions {
   width: 100%;
@@ -351,9 +336,6 @@ const rows = computed(() =>
 @media (max-width: 900px) {
   .overview {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .overview__placeholder {
-    display: none;
   }
   /* Cada posició passa a ser un bloc: actiu i valor a dalt, detall i resultat a sota */
   .positions thead {
