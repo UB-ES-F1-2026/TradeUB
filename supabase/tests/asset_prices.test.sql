@@ -1,6 +1,7 @@
--- Tests del motor de preus (US5.6, #191) contra un Postgres real amb les migracions aplicades: horari, rellotge de
--- mercat, preu (determinisme, preu aturat, sense salts, rang diari), cotització actual i compra i venda al preu del
--- motor. Tot va dins d'una transacció que es desfà al final. S'executa amb supabase/tests/run.sh.
+-- Tests del motor de preus (US5.6, #191, i la fórmula sense sinus de US5.8, #295) contra un Postgres real amb les
+-- migracions aplicades: horari, rellotge de mercat, preu (determinisme, preu aturat, sense salts, rang diari, sense
+-- sinus), cotització actual i compra i venda al preu del motor. Tot va dins d'una transacció que es desfà al final.
+-- S'executa amb supabase/tests/run.sh.
 --
 -- Els instants van en hora de Madrid. La setmana de referència és la del 30/11/2026 (dilluns) al 4/12/2026 (divendres).
 
@@ -102,6 +103,24 @@ begin
         'preu: el dilluns abans de l''obertura continua sent el del tancament del divendres'
     );
     perform pg_temp.ok(public.asset_price(-1) is null, 'preu: un actiu que no existeix no té preu');
+end $$;
+
+-- US5.8 (C1): la fórmula és soroll (value noise), sense cap sinus
+do $$
+begin
+    perform pg_temp.ok(
+        pg_get_functiondef('public.asset_price(bigint, timestamptz)'::regprocedure) !~* '\msin\s*\(',
+        'preu: la fórmula no fa servir cap sinus'
+    );
+end $$;
+
+-- Preus de referència de la fórmula de US5.8 (20261212120000_asset_price_noise.sql): si canvien, s'ha tocat la
+-- fórmula, el rellotge de mercat o els paràmetres dels actius, i canviarien tots els preus passats
+do $$
+begin
+    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'AAPL'), pg_temp.at('2026-12-02 11:00:00')), 220.06, 'preu: el d''AAPL és el de referència');
+    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'TEF'), pg_temp.at('2026-12-02 11:00:00')), 4.34, 'preu: el de TEF és el de referència');
+    perform pg_temp.is(public.asset_price((select id from public.assets where ticker = 'EUNL'), pg_temp.at('2026-12-05 12:00:00')), 100.80, 'preu: el d''EUNL en cap de setmana és el de referència');
 end $$;
 
 -- Cap preu ≤ 0 ni cap salt de més del 0,5 % entre dos segons seguits: una hora de cada actiu segon a segon, i el pas

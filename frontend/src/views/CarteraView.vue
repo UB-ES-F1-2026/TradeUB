@@ -1,23 +1,25 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AllocationChart from '../components/AllocationChart.vue'
 import PortfolioSummary from '../components/PortfolioSummary.vue'
 import VerificationRequired from '../components/VerificationRequired.vue'
-import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiPage, UiSelect } from '../components/ui'
 import { useLivePrices } from '../composables/useLivePrices'
 import { usePortfolioStore } from '../stores/portfolio'
 import { useVerificationStore } from '../stores/verification'
 import { assetTypeLabel } from '../utils/assets'
 import { formatCurrency } from '../utils/currency'
 import {
+  DEFAULT_POSITION_SORT,
+  POSITION_SORT_OPTIONS,
   formatGainLoss,
   formatGainLossPct,
   gainLoss,
   gainLossPct,
   gainLossTrend,
   marketValue,
-  sortByMarketValue,
+  sortPositions,
 } from '../utils/portfolio'
 import { formatUnits } from '../utils/units'
 
@@ -47,8 +49,18 @@ const withLivePrice = (position) => {
   return price == null ? position : { ...position, price }
 }
 
-// L'ordre per valor de mercat només es calcula en carregar: amb els preus en directe les files no canvien de lloc
-const sorted = computed(() => sortByMarketValue(portfolio.positions))
+// Ordre de les files (US8.3). Només es calcula en carregar i en canviar el selector, amb els preus que es veuen en
+// aquell moment: un preu nou en directe no mou les files de lloc. No es recorda en tornar a entrar
+const sort = ref(DEFAULT_POSITION_SORT)
+const sorted = shallowRef([])
+watch(
+  [() => portfolio.positions, sort],
+  () => {
+    const [criterion, direction] = sort.value.split('-')
+    sorted.value = sortPositions(portfolio.positions.map(withLivePrice), criterion, direction)
+  },
+  { immediate: true }
+)
 const livePositions = computed(() => sorted.value.map(withLivePrice))
 
 // Fitxa de l'actiu (US10.1)
@@ -142,6 +154,14 @@ const rows = computed(() =>
         </div>
 
         <UiCard padding="md">
+          <div class="sort">
+            <UiSelect
+              v-model="sort"
+              label="Ordena per"
+              :options="POSITION_SORT_OPTIONS"
+              data-test="positions-sort"
+            />
+          </div>
           <table class="positions">
             <thead>
               <tr class="eyebrow">
@@ -269,6 +289,12 @@ const rows = computed(() =>
   gap: var(--tub-space-5);
 }
 
+/* A la dreta, a sobre de la taula; a 900 px o menys ocupa tota l'amplada */
+.sort {
+  width: 20rem;
+  margin-left: auto;
+}
+
 .positions {
   width: 100%;
   border-collapse: collapse;
@@ -336,6 +362,9 @@ const rows = computed(() =>
 @media (max-width: 900px) {
   .overview {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .sort {
+    width: 100%;
   }
   /* Cada posició passa a ser un bloc: actiu i valor a dalt, detall i resultat a sota */
   .positions thead {
