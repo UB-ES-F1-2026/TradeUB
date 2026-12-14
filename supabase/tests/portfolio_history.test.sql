@@ -83,6 +83,8 @@ declare
     v_sold record;
     v_day_start timestamptz;
     v_year_start timestamptz;
+    v_range text;
+    v_points integer;
 begin
     perform pg_temp.ok(
         public.portfolio_history_asset_price(v_asset, now() + interval '1 minute') is null,
@@ -132,6 +134,24 @@ begin
         v_year_start = v_buy_at,
         'rang 1A: el mostreig diari comença exactament a la primera ordre'
     );
+
+    -- Rendiment: PostgREST retorna com a màxim 1.000 files, i cada pàgina torna a executar tota la funció. La primera
+    -- ordre és de fa gairebé 7 dies: 1D surt sencer, i la resta de rangs es comproven amb el màxim possible de punts.
+    select count(*) into v_points from public.portfolio_history('1D');
+    perform pg_temp.is(v_points, 721, 'rendiment: 1D té un punt cada 2 minuts');
+
+    reset role;
+    update public.orders set executed_at = now() - interval '2 years'
+    where user_id = v_user and status = 'executada' and side = 'compra';
+    set local role authenticated;
+
+    foreach v_range in array array['1D', '1S', '1M', '1A'] loop
+        select count(*) into v_points from public.portfolio_history(v_range);
+        perform pg_temp.ok(
+            v_points between 1 and 999,
+            format('rendiment: %s cap en una sola pàgina de PostgREST (%s punts)', v_range, v_points)
+        );
+    end loop;
 
     perform set_config('request.jwt.claim.sub', v_without_orders::text, true);
     perform pg_temp.ok(
