@@ -6,6 +6,7 @@ import AssetPosition from '../components/AssetPosition.vue'
 import AssetPriceChart from '../components/AssetPriceChart.vue'
 import BuyCard from '../components/BuyCard.vue'
 import MarketClosed from '../components/MarketClosed.vue'
+import PriceAlerts from '../components/PriceAlerts.vue'
 import SellCard from '../components/SellCard.vue'
 import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
 import { useLivePrices } from '../composables/useLivePrices'
@@ -274,6 +275,13 @@ function back() {
             />
           </div>
         </div>
+
+        <!-- Alertes de preu (US15.1): com la posició, només per a qui pot operar -->
+        <PriceAlerts
+          v-if="verification.canOperate"
+          :key="live.id"
+          :asset="live"
+        />
 
         <!-- Titulars simulats de l'actiu (US17.3), a tota l'amplada i sota el gràfic -->
         <AssetNews :asset-id="live.id" />

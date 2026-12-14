@@ -2,7 +2,7 @@ import re
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response
 from supabase import Client, PostgrestAPIError
 
 from .deps import get_admin_client, get_user_client
@@ -77,6 +77,24 @@ def search_assets(
 # un embed per la FK asset_id
 NEWS_COLUMNS = "id, title, sector, image_key, days_ago, assets(id, ticker, name)"
 NEWS_ERROR = "No s'han pogut recuperar les notícies"
+# El detall (US17.4) també porta el cos (supabase/migrations/20261212130000_asset_news_body.sql)
+NEWS_DETAIL_COLUMNS = f"{NEWS_COLUMNS}, body"
+NEWS_NOT_FOUND = "No s'ha trobat la notícia"
+NEWS_DETAIL_ERROR = "No s'ha pogut recuperar la notícia"
+# Els ids d'asset_news són bigint: un número més gran faria fallar PostgREST (500)
+MAX_BIGINT = 2**63 - 1
+
+
+def _news_item(row, today):
+    """Un titular amb el format de GET /news: la data és avui − ``days_ago``."""
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "sector": row["sector"],
+        "image_key": row["image_key"],
+        "date": (today - timedelta(days=row["days_ago"])).isoformat(),
+        "asset": row["assets"],
+    }
 
 
 # Ha d'anar abans de la fitxa, /{ticker} (US10.1): FastAPI prova les rutes en
@@ -117,17 +135,43 @@ def list_news(db: Client = Depends(get_user_client)):
         raise HTTPException(status_code=500, detail=NEWS_ERROR) from e
 
     today = datetime.now(UTC).date()
-    return [
-        {
-            "id": row["id"],
-            "title": row["title"],
-            "sector": row["sector"],
-            "image_key": row["image_key"],
-            "date": (today - timedelta(days=row["days_ago"])).isoformat(),
-            "asset": row["assets"],
-        }
-        for row in result.data
-    ]
+    return [_news_item(row, today) for row in result.data]
+
+
+@router.get("/news/{news_id}")
+def get_news(
+    news_id: int = Path(ge=1, le=MAX_BIGINT),
+    db: Client = Depends(get_user_client),
+):
+    """Detall d'una notícia simulada (US17.4): el titular de GET /news i el cos.
+
+    Per a qualsevol usuari amb sessió, amb el mateix client i el mateix RLS que
+    GET /news. El cos són dos o tres paràgrafs separats per una línia en blanc
+    (``\\n\\n``).
+
+    Returns:
+        ``{"id", "title", "sector", "image_key", "date", "asset", "body"}``,
+        amb el mateix format que cada element de GET /news.
+
+    Raises:
+        HTTPException: 401 sense sessió, 404 si la notícia no existeix, 422 si
+            l'id no és un enter positiu i 500 si no es pot llegir.
+    """
+    try:
+        result = (
+            db.table("asset_news")
+            .select(NEWS_DETAIL_COLUMNS)
+            .eq("id", news_id)
+            .execute()
+        )
+    except PostgrestAPIError as e:
+        raise HTTPException(status_code=500, detail=NEWS_DETAIL_ERROR) from e
+
+    if not result.data:
+        raise HTTPException(status_code=404, detail=NEWS_NOT_FOUND)
+
+    row = result.data[0]
+    return {**_news_item(row, datetime.now(UTC).date()), "body": row["body"]}
 
 
 @router.get("/{ticker}")

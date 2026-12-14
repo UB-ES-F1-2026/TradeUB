@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import AssetSearch from '../components/AssetSearch.vue'
 import MarketFeed from '../components/MarketFeed.vue'
 import NewsCard from '../components/NewsCard.vue'
+import NewsDetailDialog from '../components/NewsDetailDialog.vue'
 import { UiBadge, UiPage } from '../components/ui'
 import { apiGet } from '../services/api'
 import { feedItems } from '../utils/marketFeed'
@@ -44,7 +45,10 @@ async function loadHeadlines() {
 // Avís, titular, avís… (C1). La cinta surt quan hi ha els avisos, com fins ara
 const items = computed(() => notes.value && feedItems(notes.value, headlines.value))
 
-// En prémer un avís o un titular s'obre la fitxa de l'actiu (US10.1 C7, US17.2 C4)
+// En prémer un titular s'obre el seu detall (US17.4), que porta a la fitxa de l'actiu amb un botó
+const openNews = ref(null)
+
+// En prémer un avís s'obre la fitxa de l'actiu (US10.1 C7)
 function showAsset(ticker) {
   router.push({ name: 'actiu', params: { ticker } })
 }
@@ -76,8 +80,9 @@ onMounted(() => {
           v-if="item.kind === 'news'"
           type="button"
           class="note"
+          aria-haspopup="dialog"
           data-test="market-news"
-          @click="showAsset(item.ticker)"
+          @click="openNews = item"
         >
           <NewsCard :news="item" />
         </button>
@@ -111,6 +116,12 @@ onMounted(() => {
         {{ NO_NOTES }}
       </template>
     </MarketFeed>
+
+    <NewsDetailDialog
+      :news="openNews"
+      @close="openNews = null"
+      @show-asset="showAsset"
+    />
 
     <AssetSearch />
   </UiPage>

@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { enableAutoUnmount, mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory } from 'vue-router'
 
@@ -48,11 +48,12 @@ const APPLE_NEWS = {
   image_key: 'tecnologia', date: '2026-12-12', asset: { id: 7, ticker: 'AAPL', name: 'Apple Inc.' },
 }
 
-function mockAsset(asset, { user = PENDING, positions = [], news = [] } = {}) {
+function mockAsset(asset, { user = PENDING, positions = [], news = [], alerts = [] } = {}) {
   apiGet.mockImplementation(async (path) => {
     if (path === '/users/me') return user
     if (path === '/account/positions') return positions
     if (path === '/assets/news') return news
+    if (path.startsWith('/alerts?')) return { alerts }
     if (asset instanceof Error) throw asset
     if (path === `/assets/${asset.ticker}`) return asset
     throw new ApiError(404, "No s'ha trobat l'actiu.")
@@ -85,6 +86,9 @@ async function mountDetail(ticker = 'AAPL', { from } = {}) {
   return { wrapper, router }
 }
 
+// Una fitxa que continués muntada reactivaria el seu store i el test següent n'heretaria l'usuari verificat
+enableAutoUnmount(afterEach)
+
 describe('AssetDetailView', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -113,6 +117,29 @@ describe('AssetDetailView', () => {
 
       expect(wrapper.find('[data-test="asset-name"]').exists()).toBe(true)
       expect(wrapper.find('[data-test="asset-news"]').exists()).toBe(false)
+    })
+  })
+
+  describe('alertes de preu (US15.1)', () => {
+    const alert = { id: 'a1', ticker: 'AAPL', target_price: '250.00', direction: 'puja', created_at: '2026-12-13T10:00:00+00:00' }
+
+    it('un usuari verificat veu les seves alertes de l\'actiu, entre el gràfic i les notícies', async () => {
+      mockAsset(APPLE, { user: VERIFIED, news: [APPLE_NEWS], alerts: [alert] })
+      const { wrapper } = await mountDetail()
+
+      expect(apiGet).toHaveBeenCalledWith('/alerts?ticker=AAPL')
+      expect(wrapper.findAll('[data-test="alert-item"]')).toHaveLength(1)
+      const html = wrapper.html()
+      expect(html.indexOf('asset-price-chart-stub')).toBeLessThan(html.indexOf('data-test="price-alerts"'))
+      expect(html.indexOf('data-test="price-alerts"')).toBeLessThan(html.indexOf('data-test="asset-news"'))
+    })
+
+    it('un usuari sense verificar no veu la secció ni es demanen les alertes', async () => {
+      mockAsset(APPLE)
+      const { wrapper } = await mountDetail()
+
+      expect(wrapper.find('[data-test="price-alerts"]').exists()).toBe(false)
+      expect(apiGet.mock.calls.some(([path]) => path.startsWith('/alerts'))).toBe(false)
     })
   })
 
