@@ -45,3 +45,6 @@ export const apiPost = sendJson('POST')
 export const apiPut = sendJson('PUT')
 
 export const apiPatch = sendJson('PATCH')
+
+// El backend respon 204, sense cos: retorna null
+export const apiDelete = (path) => request(path, { method: 'DELETE' })

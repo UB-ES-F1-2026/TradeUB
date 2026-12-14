@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from api import account, assets, health, notifications, orders, profile, users
+from api import account, alerts, assets, health, notifications, orders, profile, users
 
 app = FastAPI(title="TradeUB API")
 
@@ -34,3 +34,4 @@ app.include_router(profile.router, prefix="/api/v1/profile", tags=["Profile"])
 app.include_router(
     notifications.router, prefix="/api/v1/notifications", tags=["Notifications"]
 )
+app.include_router(alerts.router, prefix="/api/v1/alerts", tags=["Alerts"])
