@@ -1,19 +1,21 @@
 <script setup>
 import { ref, watch } from 'vue'
 import NewsCard from './NewsCard.vue'
+import NewsDetailDialog from './NewsDetailDialog.vue'
 import { UiCard } from './ui'
 import { apiGet } from '../services/api'
 import { assetHeadlines, newsCardData } from '../utils/news'
 
 // Secció "Notícies" de la fitxa (US17.3): els titulars simulats de l'actiu (C1), amb la mateixa targeta que la cinta
-// d'Actius (C2), en una graella de tres i sense rotació. A la fitxa no s'obren, perquè ja és la de l'actiu. Surten de
-// GET /assets/news filtrats per l'actiu, sense cap endpoint nou. Si no es poden llegir o l'actiu no en té, la secció
-// no surt
+// d'Actius (C2), en una graella de tres i sense rotació. Cada titular obre el seu detall (US17.4). Surten de
+// GET /assets/news filtrats per l'actiu. Si no es poden llegir o l'actiu no en té, la secció no surt
 const props = defineProps({
   assetId: { type: Number, required: true },
 })
 
 const headlines = ref([])
+// Titular amb el detall obert, o null
+const openNews = ref(null)
 
 // Si es canvia de fitxa abans que arribi la resposta, la vella no s'aplica (com a la fitxa)
 let lastRequest = 0
@@ -21,6 +23,7 @@ let lastRequest = 0
 async function load(assetId) {
   const request = ++lastRequest
   headlines.value = []
+  openNews.value = null
   try {
     const data = await apiGet('/assets/news')
     if (request === lastRequest) headlines.value = assetHeadlines(data, assetId).map(newsCardData)
@@ -55,10 +58,25 @@ watch(() => props.assetId, load, { immediate: true })
           padding="md"
           class="asset-news__card"
         >
-          <NewsCard :news="headline" />
+          <button
+            type="button"
+            class="asset-news__open"
+            aria-haspopup="dialog"
+            data-test="asset-news-open"
+            @click="openNews = headline"
+          >
+            <NewsCard :news="headline" />
+          </button>
         </UiCard>
       </li>
     </ul>
+
+    <!-- Ja som a la fitxa de l'actiu: el botó de la fitxa només tanca el detall (US17.4) -->
+    <NewsDetailDialog
+      :news="openNews"
+      @close="openNews = null"
+      @show-asset="openNews = null"
+    />
   </section>
 </template>
 
@@ -81,6 +99,25 @@ watch(() => props.assetId, load, { immediate: true })
 }
 .asset-news__card {
   height: 100%;
+}
+/* Tota la targeta és un botó, com a la cinta d'Actius */
+.asset-news__open {
+  display: grid;
+  align-content: start;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.asset-news__open:focus-visible {
+  outline: 2px solid var(--tub-primary);
+  outline-offset: 2px;
+  border-radius: var(--tub-radius-sm);
 }
 
 @media (max-width: 900px) {

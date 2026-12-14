@@ -5,7 +5,7 @@ import { formatNewsDate } from '../utils/news'
 
 // Targeta d'un titular simulat (US17.2, C2), com la variant A dels mocks: la il·lustració a dalt i, a sota, el ticker,
 // l'etiqueta "Notícia simulada", la data i el títol. Només és el contingut: qui la fa servir decideix què passa en
-// prémer-la (a Actius, obrir la fitxa de l'actiu). Són spans perquè pot anar dins d'un botó
+// prémer-la (obrir el detall, US17.4). Són spans perquè pot anar dins d'un botó
 defineProps({
   // { ticker, title, imageKey, date }: newsCardData() d'un titular de GET /assets/news
   news: { type: Object, required: true },

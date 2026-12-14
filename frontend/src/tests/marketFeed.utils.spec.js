@@ -64,6 +64,7 @@ describe('feedItems (US17.2)', () => {
 describe('titulars', () => {
   it('newsCardData treu el que mostra la targeta', () => {
     expect(newsCardData(headline(10, 'BTC'))).toEqual({
+      newsId: 10,
       ticker: 'BTC',
       name: 'BTC',
       title: 'Titular 10',

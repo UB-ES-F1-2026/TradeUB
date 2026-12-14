@@ -13,6 +13,7 @@ const excepcions = [
   ['../views/StyleguideView.vue', 'colors', 'mostra del sistema de disseny (gràfic SVG i vora de les mostres de color)'],
   ['../components/AppNavBar.vue', 'controls', 'botó d\'icona del menú mòbil; UiButton encara no té variant d\'icona'],
   ['../views/ActiusView.vue', 'controls', 'cada avís de l\'actualitat del mercat és una targeta sencera clicable; UiButton no té variant de targeta'],
+  ['../components/AssetNews.vue', 'controls', 'cada titular de la fitxa és una targeta sencera clicable, com a Actius'],
 ]
 
 const regles = {

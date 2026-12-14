@@ -21,9 +21,10 @@ export function newsIllustration(imageKey) {
 }
 
 // Dades d'un titular de GET /assets/news per a la targeta (NewsCard): l'actiu relacionat, el títol, la il·lustració i
-// la data. US17.3 farà servir la mateixa targeta a la fitxa
+// la data. L'id del titular és newsId, perquè la cinta ja té un id propi per a cada targeta (feedItems)
 export function newsCardData(headline) {
   return {
+    newsId: headline.id,
     ticker: headline.asset?.ticker,
     name: headline.asset?.name,
     title: headline.title,
@@ -31,6 +32,15 @@ export function newsCardData(headline) {
     date: headline.date,
   }
 }
+
+// --- Detall d'una notícia (US17.4) ---------------------------------------------------------------------------
+export const NEWS_DETAIL_ERROR = "No s'ha pogut carregar la notícia. Torna-ho a provar."
+
+export const newsDetailPath = (newsId) => `/assets/news/${encodeURIComponent(newsId)}`
+
+// Paràgrafs del cos: GET /assets/news/{id} els separa amb una línia en blanc
+export const newsParagraphs = (body) =>
+  (body ?? '').split('\n\n').map((paragraph) => paragraph.trim()).filter(Boolean)
 
 // Titulars d'un actiu per a la seva fitxa (US17.3, C1): els de GET /assets/news amb aquest actiu, del més recent al
 // més antic. L'API ja els envia en aquest ordre; s'ordenen igualment per la data (AAAA-MM-DD, que s'ordena com a text),
