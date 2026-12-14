@@ -12,6 +12,9 @@ MIGRATION = (
 FUTURE_PRICE_MIGRATION = MIGRATION.with_name(
     "20261214120000_portfolio_history_future_price_guard.sql"
 )
+DAY_STEP_MIGRATION = MIGRATION.with_name(
+    "20261214130000_portfolio_history_day_step.sql"
+)
 
 
 def load_sql(migration: Path = MIGRATION) -> str:
@@ -64,3 +67,16 @@ def test_portfolio_history_price_helper_rejects_future_timestamps():
     assert "security definer" in sql
     assert "p_at is null or p_at > now()" in sql
     assert "return null" in sql
+
+
+def portfolio_history_definition(sql: str) -> str:
+    start = sql.index("create or replace function public.portfolio_history(")
+    return sql[start : sql.index("$$;", start)]
+
+
+def test_day_step_migration_only_changes_the_step_of_the_day_range():
+    original = portfolio_history_definition(load_sql())
+    current = portfolio_history_definition(load_sql(DAY_STEP_MIGRATION))
+
+    assert original.count("interval '1 minute'") == 1
+    assert current == original.replace("interval '1 minute'", "interval '2 minutes'")
