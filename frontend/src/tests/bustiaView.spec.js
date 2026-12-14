@@ -36,6 +36,15 @@ const password = {
   order_id: null,
   read: true,
 }
+// Alerta de preu (US15.1): sense ordre i amb el ticker de l'actiu
+const priceAlert = {
+  id: 'n4',
+  created_at: '2026-12-13T10:00:00+00:00',
+  text: 'AAPL ha pujat fins a 250,00 €, el preu de la teva alerta.',
+  order_id: null,
+  ticker: 'AAPL',
+  read: false,
+}
 const order = {
   id: 'ordre-1',
   side: 'compra',
@@ -65,7 +74,10 @@ function mockApi(notifications) {
 async function mountBustia() {
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: [{ path: '/bustia', component: BustiaView }],
+    routes: [
+      { path: '/bustia', component: BustiaView },
+      { path: '/actius/:ticker', name: 'actiu', component: { render: () => null } },
+    ],
   })
   router.push('/bustia')
   await router.isReady()
@@ -137,6 +149,33 @@ describe('BustiaView (US11.1)', () => {
       "No s'han pogut carregar els avisos. Torna-ho a provar."
     )
     expect(wrapper.find('[data-test="notifications-empty"]').exists()).toBe(false)
+  })
+
+  describe('avisos de les alertes de preu (US15.1, C2)', () => {
+    it('mostra el text del backend i la fila és un enllaç', async () => {
+      mockApi([priceAlert])
+      const wrapper = await mountBustia()
+      const row = rows(wrapper)[0].get('.inbox__row')
+
+      expect(row.get('[data-test="notification-text"]').text()).toBe(priceAlert.text)
+      expect(row.attributes()).toMatchObject({ role: 'link', tabindex: '0' })
+      expect(row.attributes('aria-haspopup')).toBeUndefined()
+      expect(row.text()).toContain('›')
+    })
+
+    it.each([
+      ['clic', 'click', {}],
+      ['Retorn', 'keydown', { key: 'Enter' }],
+    ])("amb %s porta a la fitxa de l'actiu, sense obrir cap detall", async (_, event, options) => {
+      mockApi([priceAlert])
+      const wrapper = await mountBustia()
+
+      await rows(wrapper)[0].get('.inbox__row').trigger(event, options)
+      await flushPromises()
+
+      expect(wrapper.vm.$router.currentRoute.value.path).toBe('/actius/AAPL')
+      expect(dialogOpen(wrapper)).toBe(false)
+    })
   })
 
   describe("detall de l'operació (C3)", () => {

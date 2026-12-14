@@ -6,11 +6,12 @@ import { useAuthStore } from './auth';
 export const NOTIFICATIONS_LOAD_ERROR = "No s'han pogut carregar els avisos. Torna-ho a provar.";
 
 // Avisos de la Bústia (US11.1): el comptador de la pestanya i la llista de GET /notifications. Els avisos els genera
-// el backend quan una ordre pendent s'executa, es rebutja o es cancel·la, i quan canvia la contrasenya o el PIN
+// el backend quan una ordre pendent s'executa, es rebutja o es cancel·la, quan una alerta de preu (US15.1) arriba a
+// l'objectiu i quan canvia la contrasenya o el PIN
 export const useNotificationsStore = defineStore('notifications', () => {
     const authStore = useAuthStore();
 
-    // { id, created_at, text, order_id, read }, del més nou al més antic
+    // { id, created_at, text, order_id, ticker, read }, del més nou al més antic
     const notifications = ref([]);
     const unreadCount = ref(0);
     const loading = ref(false);
