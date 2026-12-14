@@ -1,8 +1,17 @@
 <script setup>
 import { ref } from 'vue'
-import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup } from '../components/ui'
+import { UiButton, UiInput, UiSelect, UiFileInput, UiCheckbox, UiCard, UiAlert, UiBadge, UiLogo, UiRadioGroup, UiPage, UiDialog, UiTabs } from '../components/ui'
+import MarketFeed from '../components/MarketFeed.vue'
 
 const text = ref('')
+const dialogOpen = ref(false)
+const tab = ref('tots')
+const tabOptions = [
+  { value: 'tots', label: 'Tots' },
+  { value: 'accio', label: 'Accions' },
+  { value: 'etf', label: 'ETF' },
+  { value: 'cripto', label: 'Cripto' },
+]
 const fileName = ref('')
 const bad = ref('hola')
 const country = ref('')
@@ -17,10 +26,25 @@ const choiceOptions = [
   { id: 'mitja', label: 'Conec el funcionament bàsic' },
   { id: 'alt', label: 'Entenc bé els riscos' },
 ]
+// Variant segmentada (US14.1): el selector Import (€) / Unitats de la compra i la venda
+const orderMode = ref('amount')
+const orderModeOptions = [
+  { id: 'amount', label: 'Import (€)' },
+  { id: 'units', label: 'Unitats' },
+]
+// Targetes d'exemple del carrusel (US17.1): els avisos de debò surten dels preus a Actius (#197)
+const feedItems = [
+  { id: 1, ticker: 'NVDA', title: 'NVIDIA puja un 2,83 %', trend: 'success' },
+  { id: 2, ticker: 'TSLA', title: 'Tesla és el valor que més baixa: −3,67 %', trend: 'danger' },
+  { id: 3, ticker: 'SAN', title: 'Banco Santander és el valor que més puja: +2,95 %', trend: 'success' },
+  { id: 4, ticker: 'ASML', title: 'ASML Holding baixa un 2,14 %', trend: 'danger' },
+  { id: 5, ticker: 'AAPL', title: 'Apple puja un 2,02 %', trend: 'success' },
+]
 const groups = [
   { name: 'Marca', tokens: ['navy', 'navy-2', 'navy-3', 'green', 'green-dark', 'green-light', 'green-soft'] },
   { name: 'Text i superfícies', tokens: ['text', 'text-2', 'text-muted', 'bg', 'surface', 'surface-2', 'border'] },
-  { name: 'Estats', tokens: ['danger', 'success-text', 'info-text', 'warning-text'] },
+  { name: 'Estats', tokens: ['danger', 'danger-light', 'success-text', 'info-text', 'warning-text'] },
+  { name: 'Gràfics', tokens: ['chart-1', 'chart-2', 'chart-3'] },
 ]
 </script>
 
@@ -132,6 +156,9 @@ const groups = [
         <UiBadge variant="info">
           ETF
         </UiBadge>
+        <UiBadge variant="warning">
+          Pendent
+        </UiBadge>
       </div>
     </section>
 
@@ -199,6 +226,17 @@ const groups = [
           name="sg-choice"
           label="Coneixement sobre accions i ETFs"
           :options="choiceOptions"
+          class="sg__radio"
+        />
+        <p class="sg__card-sub">
+          Selector segmentat (<code>UiRadioGroup variant="segmented"</code>)
+        </p>
+        <UiRadioGroup
+          v-model="orderMode"
+          variant="segmented"
+          name="sg-order-mode"
+          label="Comprar per"
+          :options="orderModeOptions"
           class="sg__radio"
         />
         <UiButton
@@ -315,6 +353,101 @@ const groups = [
         </div>
       </div>
     </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        08
+      </p>
+      <h2>Pàgina</h2>
+      <p class="sg__lead">
+        <code>UiPage</code>: contenidor de les pantalles amb la barra de navegació, centrat i de 1120 px com a màxim.
+        La capçalera té el títol, igual que l'etiqueta de la barra, i una acció opcional a la dreta.
+      </p>
+      <div class="sg__frame">
+        <UiPage title="Actius">
+          <template #actions>
+            <UiBadge>Preus simulats</UiBadge>
+          </template>
+          <UiCard padding="md">
+            Contingut de la pàgina
+          </UiCard>
+        </UiPage>
+      </div>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        09
+      </p>
+      <h2>Diàleg</h2>
+      <p class="sg__lead">
+        <code>UiDialog</code>: diàleg modal amb el fons fosc de <code>--tub-overlay</code>. Esc i "×" demanen tancar-lo, el
+        focus queda a dins i, en tancar-se, torna al botó que l'ha obert. És la base del PIN i del detall d'una operació.
+      </p>
+      <div class="sg__row">
+        <UiButton
+          variant="secondary"
+          @click="dialogOpen = true"
+        >
+          Obre el diàleg
+        </UiButton>
+      </div>
+      <UiDialog
+        :open="dialogOpen"
+        title="Detall de l'operació"
+        @close="dialogOpen = false"
+      >
+        <p>Contingut del diàleg.</p>
+        <template #footer>
+          <UiButton
+            variant="secondary"
+            @click="dialogOpen = false"
+          >
+            Tanca
+          </UiButton>
+        </template>
+      </UiDialog>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        10
+      </p>
+      <h2>Carrusel</h2>
+      <p class="sg__lead">
+        <code>MarketFeed</code>: es desplaça de manera contínua (una targeta cada 6 segons) i s'atura amb el
+        ratolí, el focus del teclat o "Atura". Amb moviment reduït no es mou sola: es desplaça a mà.
+      </p>
+      <MarketFeed
+        :items="feedItems"
+        label="Actualitat del mercat"
+      >
+        <template #item="{ item }">
+          <div class="sg__feed-card">
+            <UiBadge :variant="item.trend">
+              {{ item.ticker }}
+            </UiBadge>
+            <strong>{{ item.title }}</strong>
+          </div>
+        </template>
+      </MarketFeed>
+    </section>
+
+    <section class="sg__section">
+      <p class="eyebrow">
+        11
+      </p>
+      <h2>Pestanyes</h2>
+      <p class="sg__lead">
+        <code>UiTabs</code>: tria una opció d'una llista curta, com el tipus d'actiu o el rang d'un gràfic. Les fletxes,
+        Inici i Fi canvien de pestanya.
+      </p>
+      <UiTabs
+        v-model="tab"
+        :options="tabOptions"
+        label="Tipus d'actiu"
+      />
+    </section>
   </div>
 </template>
 
@@ -400,11 +533,21 @@ code {
   font-size: var(--tub-text-xl);
   font-weight: 700;
 }
+.sg__feed-card {
+  display: grid;
+  justify-items: start;
+  gap: var(--tub-space-3);
+}
 .sg__row {
   display: flex;
   flex-wrap: wrap;
   gap: var(--tub-space-3);
   align-items: center;
+}
+.sg__frame {
+  border: 1px dashed var(--tub-border);
+  border-radius: var(--tub-radius-lg);
+  background: var(--tub-bg);
 }
 .sg__card {
   max-width: 460px;

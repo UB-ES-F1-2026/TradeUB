@@ -98,7 +98,8 @@ const success = ref('')
 const amountError = computed(() => {
   if (amountServerError.value) return amountServerError.value
   if (!submitted.value) return ''
-  return withdrawalError(amount.value, account.hasBalance ? account.balance : null, account.currency)
+  // Es compara amb el saldo disponible: el reservat per les compres pendents (US6.6) no es pot retirar
+  return withdrawalError(amount.value, account.hasBalance ? account.available : null, account.currency)
 })
 
 const formattedAmount = computed(() => formatCurrency(Number(parseAmount(amount.value) ?? 0), account.currency))

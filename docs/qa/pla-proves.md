@@ -222,9 +222,9 @@ per a la demo).
 | ID | Criteri de Trello | Test | Com ho comprova | |
 |---|---|---|---|---|
 | US5.1-01 | El cercador és a la pantalla Actius i el poden fer servir tots els usuaris registrats, encara que no estiguin verificats. | Integració: tot el bloc `Acceptació Sprint 2: cercar actius (US5.1 + US5.3)` | Tots els tests de cerca, menys el de Compra i Ven, s'executen amb un usuari no verificat a `/actius`. | ✅ |
-| US5.1-02 | Amb el camp de cerca buit, es mostra tot el catàleg d'actius, ordenat per nom. | Integració: `sense text mostra tot el catàleg ordenat per nom, amb ticker i tipus` | El catàleg arriba desordenat i es mostra Apple, iShares, Microsoft. | ✅ |
+| US5.1-02 | Amb el camp de cerca buit, es mostra tot el catàleg d'actius, ordenat per nom. Substituït per la US5.5: amb el camp buit es mostren els destacats. | Integració: `sense text mostra els destacats, amb ticker i tipus` | Es mostren els destacats Apple, iShares, Microsoft. | ✅ |
 | US5.1-03 | A partir de 2 caràcters, la llista es filtra mentre s'escriu: coincidències parcials en el nom i el ticker, sense distingir majúscules ni tenir en compte els espais inicials i finals, i l'ISIN només complet. Els resultats es mantenen ordenats per nom. | Integració: `filtra pel nom o el ticker i, sense coincidències, mostra el missatge del criteri`. Back: `test_assets.py` › `test_query_filters_name_ticker_and_isin_and_sanitizes_input` | `"  ms "` s'envia com `q=ms` i troba iShares (nom) i Microsoft (ticker), en aquest ordre. L'ISIN complet el comprova el test del backend. | ✅ |
-| US5.1-04 | Cada actiu de la llista mostra el nom, el ticker i el tipus (Acció o ETF). | Integració: `sense text mostra tot el catàleg ordenat per nom, amb ticker i tipus` | Apple mostra `AAPL` i "Acció"; iShares mostra "ETF". | ✅ |
+| US5.1-04 | Cada actiu de la llista mostra el nom, el ticker i el tipus (Acció o ETF). | Integració: `sense text mostra els destacats, amb ticker i tipus` | Apple mostra `AAPL` i "Acció"; iShares mostra "ETF". | ✅ |
 | US5.1-05 | Si no hi ha coincidències, es mostra: "No s'han trobat actius" | Integració: `filtra pel nom o el ticker i, sense coincidències, mostra el missatge del criteri`. E2E: `cerca d'actius amb preu i sense resultats (US5.1, US5.3)` | `zzz` mostra exactament "No s'han trobat actius", també a DEV. | ✅ |
 
 ### US5.3 Consultar preu i variació diària · [Trello](https://trello.com/c/AQ7QRknI)
@@ -241,8 +241,9 @@ per a la demo).
 No són criteris del Sprint 2, però els tests d'acceptació també les cobreixen perquè els canvis de les US següents no
 trenquin el que ja funcionava:
 
-- US6.1 i US6.2: l'usuari verificat veu "Compra" a cada resultat i "Ven" només als actius dels quals té posició.
-  Integració: `l'usuari verificat pot comprar qualsevol resultat i només pot vendre els actius de què té posició`.
+- US6.1 i US6.2: l'usuari verificat veu "Compra" a cada actiu i "Ven" només als actius dels quals té posició. Des de
+  la US10.1 els botons són a la fitxa de l'actiu, no a les files d'Actius. Integració: `l'usuari verificat pot comprar
+  qualsevol actiu des de la fitxa i només pot vendre els actius de què té posició`.
 - US2.4: l'usuari no verificat rep 403 amb "Cal verificar la identitat i acceptar els termes per operar" a les
   posicions, la compra i la venda. Back: `test_unverified_user_cannot_operate[posicions]`, `[compra]` i `[venda]`.
 
@@ -253,6 +254,23 @@ Fora d'abast: el bloqueig del PIN per intents fallits és la US1.6, al backlog.
 El que els mocks no veuen (migracions, `VITE_API_URL`, CORS, permisos) es prova amb Playwright contra DEV, no a mà:
 ingrés → historial, retirada amb PIN incorrecte i correcte → historial, canvi de PIN amb el PIN actual equivocat i
 cerca d'actius amb preu i sense resultats.
+
+Ampliat a QA 10 (#292): un spec per àrea a `frontend/e2e/`, sense reintents i amb vídeo de cada test com a
+artefacte del workflow `e2e-develop.yml`. Cada test deixa l'usuari de prova com estava (la compra i la venda de
+cripto només hi deixen les comissions, uns 0,02 €).
+
+| Spec | US |
+|---|---|
+| `sessio.spec.js` | US0, US1.2 |
+| `sprint2.spec.js` | US1.5, US1.6, US3.2, US3.3, US3.5, US5.1, US5.3 |
+| `actius.spec.js` | US5.2, US5.6, US5.7, US10.1, US10.2, US17.1, TD4 |
+| `operacions.spec.js` | US3.2, US3.3, US3.5, US6.3, US6.5, US6.6, US6.7, US7.2, US8.1, US8.2, US8.8, US10.1, US14.1 |
+| `perfil.spec.js` | US1.5, US4.1, US4.2 |
+| `analisi-dinamica.spec.js` | Accessibilitat (axe, WCAG 2.1 A i AA) i temps de càrrega (< 4 s) i de cada resposta de l'API (< 2 s) de les pantalles principals |
+
+Sense E2E, perquè l'usuari de prova no hi pot passar sense un compte nou o sense correu: US1.1, US1.3, US1.4 i
+l'onboarding (US2.1–US2.4). Ja tenen tests d'integració. El test de l'ordre pendent (US6.6, US6.7) només s'executa
+amb el mercat de les accions tancat; amb el mercat obert surt com a saltat.
 
 ---
 
@@ -274,6 +292,7 @@ Un error per fila, amb la issue que s'hi ha obert.
 
 | Data | Cas | Descripció | Issue |
 |---|---|---|---|
+| 09/12/2026 | QA 10, accessibilitat | axe troba contrast insuficient (< 4,5:1) a totes les pantalles: el verd de marca `#07936e` i `#059669` sobre blanc (3,4–3,9:1) i el gris secundari `#64748b` sobre els fons grisos (4,3–4,4:1). Mentre no es decideixin els tokens, la regla `color-contrast` no fa fallar l'E2E | Pendent |
 | 08/11/2026 | US3.1-01, US3.1-02, US2.1-01 | El backend de `develop` a Azure respon 503 a totes les rutes (el navegador ho mostra com a error de CORS). Causa probable: des de la PR #71 cal `SUPABASE_SECRET_KEY` i l'App Service no la té configurada | #89 (tancada) |
 
 ## Proves exploratòries

@@ -52,4 +52,16 @@ describe('BalanceCard', () => {
     expect(wrapper.text()).toContain('Encara no tens cap compte virtual.')
     expect(wrapper.find('[data-test="total"]').exists()).toBe(false)
   })
+
+  it('mostra el reservat per les ordres pendents i el disponible sense el reservat (US6.6)', async () => {
+    apiGet.mockResolvedValue({ balance: '1000.00', reserved: '250.50', available: '749.50', currency: 'EUR' })
+
+    const wrapper = mount(BalanceCard)
+    await flushPromises()
+
+    expect(text(wrapper, '[data-test="total"]')).toBe('1.000,00 €')
+    expect(text(wrapper, '[data-test="available"]')).toBe('749,50 €')
+    expect(text(wrapper, '[data-test="reserved"]')).toBe('250,50 €')
+    expect(wrapper.text()).toContain('En ordres pendents')
+  })
 })

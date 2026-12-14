@@ -17,11 +17,31 @@ export const PIN_CHECK_FAILED_ERROR = "No s'ha pogut validar el PIN de seguretat
 // Detail dels 500 de require_pin quan no es pot llegir o comprovar el PIN desat
 const PIN_SERVER_ERRORS = ["No s'ha pogut recuperar el PIN", "No s'ha pogut comprovar el PIN"]
 
-// Text que ha de mostrar el diàleg del PIN segons l'error del backend, o '' si l'error no és del PIN
-export function pinErrorMessage(status, detail) {
-  if (status === 403 && [PIN_INCORRECT_ERROR, PIN_NOT_CONFIGURED_ERROR].includes(detail)) return detail
-  if (status === 500 && PIN_SERVER_ERRORS.includes(detail)) return PIN_CHECK_FAILED_ERROR
-  return ''
+// Bloqueig del PIN per massa intents (US1.6): el backend respon 429 amb el temps que falta ("Torna-ho a provar d'aquí
+// a 15 minuts.") i la capçalera Retry-After
+export const PIN_LOCKED_STATUS = 429
+
+// El PIN incorrecte (US1.6) porta els intents que queden després del text de sempre: "El PIN introduït és
+// incorrecte. Et queden 2 intents." Es reconeix pel principi i es mostra sencer
+const startsWith = (detail, prefix) => typeof detail === 'string' && detail.startsWith(prefix)
+
+// Error del PIN en confirmar una operació, segons la resposta del backend, o null si no és del PIN. `kind` diu què
+// ha de fer el diàleg i `message` és el text que ha de mostrar:
+// - 'incorrect': PIN incorrecte, amb els intents que queden (al camp)
+// - 'locked': massa intents; diu quan es pot tornar a provar (alerta, el diàleg no es tanca)
+// - 'missing': l'usuari no té PIN configurat
+// - 'check-failed': el backend no ha pogut comprovar el PIN
+export function classifyPinError(status, detail) {
+  if (status === PIN_LOCKED_STATUS) return { kind: 'locked', message: detail }
+  if (status === 403 && startsWith(detail, PIN_INCORRECT_ERROR)) return { kind: 'incorrect', message: detail }
+  if (status === 403 && detail === PIN_NOT_CONFIGURED_ERROR) return { kind: 'missing', message: detail }
+  if (status === 500 && PIN_SERVER_ERRORS.includes(detail)) return { kind: 'check-failed', message: PIN_CHECK_FAILED_ERROR }
+  return null
+}
+
+// El PIN actual és incorrecte en canviar-lo al perfil (POST /profile/pin), amb o sense els intents que queden
+export function isCurrentPinError(status, detail) {
+  return status === 403 && startsWith(detail, PIN_CURRENT_ERROR)
 }
 
 const PIN_PATTERN =new RegExp(`^\\d{${PIN_LENGTH}}$`)

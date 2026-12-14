@@ -1,6 +1,6 @@
 <script setup>
 defineProps({
-  variant: { type: String, default: 'neutral' }, // neutral | success | danger | info | on-dark
+  variant: { type: String, default: 'neutral' }, // neutral | success | danger | info | warning | on-dark
 })
 </script>
 
@@ -38,6 +38,10 @@ defineProps({
 .ui-badge--info {
   background: var(--tub-info-bg);
   color: var(--tub-info-text);
+}
+.ui-badge--warning {
+  background: var(--tub-warning-bg);
+  color: var(--tub-warning-text);
 }
 .ui-badge--on-dark {
   background: rgba(52, 211, 153, 0.18);

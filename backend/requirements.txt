@@ -1,4 +1,7 @@
 fastapi>=0.110.0
+# FastAPI 0.165 crida opentelemetry._logs.get_logger amb la versió com a argument posicional, i opentelemetry-api
+# 1.46.0 (4/12/2026) l'ha fet només per nom: cada petició falla amb un TypeError. Treure-ho quan FastAPI ho corregeixi
+opentelemetry-api<1.46
 uvicorn>=0.28.0
 supabase>=2.4.0
 pytest>=8.0.0

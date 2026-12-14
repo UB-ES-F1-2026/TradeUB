@@ -1,34 +1,33 @@
 <script setup>
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError } from '../services/api'
 import { useProfileStore } from '../stores/profile'
-import { UiAlert, UiButton, UiInput } from './ui'
+import { UiAlert, UiButton, UiDialog, UiInput } from './ui'
 import {
-  PIN_CHECK_FAILED_ERROR,
   PIN_FORMAT_ERROR,
-  PIN_INCORRECT_ERROR,
   PIN_LENGTH,
   PIN_NOT_CONFIGURED_ERROR,
+  classifyPinError,
   isValidPin,
-  pinErrorMessage,
 } from '../utils/pin'
 
 // Diàleg que demana el PIN de seguretat (US1.5) abans d'executar una operació: retirada (US3.3) i, més endavant,
 // compra i venda. L'operació la fa el pare amb `confirm(pin)`, que envia el PIN a la capçalera X-PIN.
-// Els errors del PIN es resolen aquí; qualsevol altre error tanca el diàleg i el rep el pare amb l'event `error`
+// Els errors del PIN es resolen aquí; qualsevol altre error tanca el diàleg i el rep el pare amb l'event `error`.
+// US1.6: el PIN incorrecte diu quants intents queden, i amb el PIN bloquejat el diàleg es queda obert amb l'avís
 const props = defineProps({
   open: { type: Boolean, default: false },
   title: { type: String, required: true },
   // async (pin) => resultat. Si llança un error, el diàleg decideix si és del PIN o de l'operació
   confirm: { type: Function, required: true },
+  // L'operació ja s'ha fet: en lloc del formulari es mostra el slot "result", dins del mateix diàleg (US6.3)
+  done: { type: Boolean, default: false },
 })
 const emit = defineEmits(['cancel', 'done', 'error'])
 
 const router = useRouter()
 const profile = useProfileStore()
-const dialog = ref(null)
-const pinInput = ref(null)
 
 const pin = ref('')
 const submitted = ref(false)
@@ -51,20 +50,14 @@ function reset() {
   loading.value = false
 }
 
-// showModal bloqueja la resta de la pàgina, tanca amb Esc i manté el focus dins del diàleg.
-// jsdom (tests) no l'implementa: llavors el contingut es mostra igualment perquè depèn d'`open`
+// El diàleg (UiDialog) bloqueja la resta de la pàgina, manté el focus a dins i, en obrir-se, el posa al camp del PIN,
+// que és el primer element que el rep. Cada cop que s'obre comença net
 watch(
   () => props.open,
   async (open) => {
-    if (open) {
-      reset()
-      await nextTick()
-      if (dialog.value?.showModal && !dialog.value.open) dialog.value.showModal()
-      pinInput.value?.$el.querySelector('input')?.focus()
-      await checkPinConfigured()
-    } else if (dialog.value?.open) {
-      dialog.value.close()
-    }
+    if (!open) return
+    reset()
+    await checkPinConfigured()
   },
 )
 
@@ -75,15 +68,10 @@ async function checkPinConfigured() {
   if (profile.pinConfigured === false) pinMissing.value = true
 }
 
+// Cancel·la i Esc (UiDialog emet close). Mentre s'envia l'operació no es pot tancar
 function cancel() {
   if (loading.value) return
   emit('cancel')
-}
-
-// Esc dispara `cancel` al <dialog>: mentre s'envia l'operació no es pot tancar
-function onNativeCancel(event) {
-  event.preventDefault()
-  cancel()
 }
 
 function clearMessages() {
@@ -103,16 +91,21 @@ async function submit() {
     emit('done', result)
   } catch (e) {
     loading.value = false
-    const message = e instanceof ApiError ? pinErrorMessage(e.status, e.message) : ''
-    if (message === PIN_INCORRECT_ERROR) {
-      // El diàleg es queda obert i el camp es buida
-      pinError.value = message
+    const error = e instanceof ApiError ? classifyPinError(e.status, e.message) : null
+    if (error?.kind === 'incorrect') {
+      // El diàleg es queda obert i el camp es buida; el missatge porta els intents que queden
+      pinError.value = error.message
       pin.value = ''
       submitted.value = false
-    } else if (message === PIN_NOT_CONFIGURED_ERROR) {
+    } else if (error?.kind === 'locked') {
+      // Massa intents: l'avís diu quan es pot tornar a provar, i l'operació no rep l'error
+      alert.value = error.message
+      pin.value = ''
+      submitted.value = false
+    } else if (error?.kind === 'missing') {
       pinMissing.value = true
-    } else if (message === PIN_CHECK_FAILED_ERROR) {
-      alert.value = message
+    } else if (error?.kind === 'check-failed') {
+      alert.value = error.message
     } else {
       emit('error', e)
     }
@@ -126,31 +119,32 @@ function goToProfile() {
 </script>
 
 <template>
-  <dialog
-    ref="dialog"
-    class="pin-dialog"
-    aria-labelledby="pin-dialog-title"
-    @cancel="onNativeCancel"
+  <UiDialog
+    :open="open"
+    :title="title"
+    size="sm"
+    :closable="false"
+    @close="cancel"
   >
+    <slot
+      v-if="done"
+      name="result"
+    />
+
     <form
-      v-if="open"
+      v-else
       class="pin-dialog__form"
       novalidate
       data-test="pin-dialog"
       @submit.prevent="submit"
     >
-      <div>
-        <h2
-          id="pin-dialog-title"
-          class="pin-dialog__title"
-        >
-          {{ title }}
-        </h2>
-        <!-- Resum de l'operació que es confirma (import, destinació…) -->
-        <div class="pin-dialog__summary">
-          <slot />
-        </div>
+      <!-- Resum de l'operació que es confirma (import, destinació…) -->
+      <div class="pin-dialog__summary">
+        <slot />
       </div>
+
+      <!-- Avís sobre com s'executarà l'operació, com el de mercat tancat de la compra i la venda (US6.6) -->
+      <slot name="notice" />
 
       <template v-if="pinMissing">
         <UiAlert
@@ -186,7 +180,6 @@ function goToProfile() {
           {{ alert }}
         </UiAlert>
         <UiInput
-          ref="pinInput"
           v-model="pin"
           label="PIN de seguretat"
           type="password"
@@ -215,32 +208,17 @@ function goToProfile() {
         </div>
       </template>
     </form>
-  </dialog>
+  </UiDialog>
 </template>
 
 <style scoped>
-.pin-dialog {
-  width: min(420px, calc(100vw - 2 * var(--tub-space-4)));
-  padding: var(--tub-space-5);
-  border: 1px solid var(--tub-border);
-  border-radius: var(--tub-radius-lg);
-  background: var(--tub-surface);
-  color: var(--tub-text);
-  box-shadow: var(--tub-shadow-md);
-}
-.pin-dialog::backdrop {
-  background: var(--tub-overlay);
-}
 .pin-dialog__form {
   display: grid;
   gap: var(--tub-space-4);
 }
-.pin-dialog__title {
-  font-size: var(--tub-text-lg);
-  font-weight: 600;
-}
 .pin-dialog__summary {
-  margin-top: var(--tub-space-1);
+  /* Just a sota del títol del diàleg */
+  margin-top: calc(-1 * var(--tub-space-3));
   color: var(--tub-text-muted);
 }
 .pin-dialog__actions {

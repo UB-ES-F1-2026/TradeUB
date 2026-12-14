@@ -61,7 +61,8 @@ describe('PinDialog', () => {
   it("obert mostra el títol i el resum de l'operació", async () => {
     const { wrapper } = await mountDialog(vi.fn())
 
-    expect(wrapper.get('[data-test="pin-dialog"]').text()).toContain('Confirma la retirada')
+    // El títol és a la capçalera del diàleg (UiDialog), fora del formulari
+    expect(wrapper.get('[data-test="ui-dialog"] h2').text()).toBe('Confirma la retirada')
     expect(wrapper.get('[data-test="pin-dialog"]').text()).toContain('50,00 € a ES•• 1332')
   })
 
@@ -95,6 +96,33 @@ describe('PinDialog', () => {
     expect(wrapper.get('[data-test="pin-input"]').element.value).toBe('')
     expect(wrapper.emitted('done')).toBeUndefined()
     expect(wrapper.emitted('error')).toBeUndefined()
+  })
+
+  it('amb el PIN incorrecte mostra els intents que queden (US1.6)', async () => {
+    const detail = 'El PIN introduït és incorrecte. Et queda 1 intent.'
+    const confirm = vi.fn().mockRejectedValue(new ApiError(403, detail))
+    const { wrapper } = await mountDialog(confirm)
+
+    await submitPin(wrapper, '1234')
+
+    expect(wrapper.text()).toContain(detail)
+    expect(wrapper.get('[data-test="pin-input"]').element.value).toBe('')
+    expect(wrapper.emitted('error')).toBeUndefined()
+  })
+
+  it("amb el PIN bloquejat mostra l'avís i es queda obert sense passar l'error a l'operació (US1.6)", async () => {
+    const detail = "Has superat el nombre d'intents. Torna-ho a provar d'aquí a 15 minuts."
+    const confirm = vi.fn().mockRejectedValue(new ApiError(429, detail))
+    const { wrapper } = await mountDialog(confirm)
+
+    await submitPin(wrapper, '1234')
+
+    expect(wrapper.get('[data-test="pin-alert"]').text()).toBe(detail)
+    expect(wrapper.find('[data-test="pin-input"]').exists()).toBe(true)
+    expect(wrapper.get('[data-test="pin-input"]').element.value).toBe('')
+    expect(wrapper.emitted('error')).toBeUndefined()
+    expect(wrapper.emitted('cancel')).toBeUndefined()
+    expect(wrapper.emitted('done')).toBeUndefined()
   })
 
   it("sense PIN configurat avisa en obrir-lo, abans d'escriure'l, i porta al perfil", async () => {

@@ -25,6 +25,7 @@ DEPOSIT = {
     "amount": 500.0,
     "balance_after": 10500.0,
     "created_at": "2026-11-14T10:00:00+00:00",
+    "status": "executada",
 }
 
 WITHDRAWAL = {
@@ -35,6 +36,7 @@ WITHDRAWAL = {
     "balance_after": 10300.0,
     "created_at": "2026-11-15T09:00:00+00:00",
     "iban_masked": "ES•• •••• •••• •••• •••• 1332",
+    "status": "executada",
 }
 
 
@@ -115,18 +117,24 @@ def test_returns_movements_with_server_concept(client, make_token, fake_movement
     assert response.json() == {
         "movements": [
             {
+                "id": "b",
                 "created_at": WITHDRAWAL["created_at"],
                 "concept": "Retirada a ES•• 1332",
                 "amount": -200.0,
                 "type": "retirada",
                 "balance_after": 10300.0,
+                "order_id": None,
+                "status": "executada",
             },
             {
+                "id": "a",
                 "created_at": DEPOSIT["created_at"],
                 "concept": "Ingrés de diners",
                 "amount": 500.0,
                 "type": "ingres",
                 "balance_after": 10500.0,
+                "order_id": None,
+                "status": "executada",
             },
         ],
         "has_more": False,
@@ -136,15 +144,23 @@ def test_returns_movements_with_server_concept(client, make_token, fake_movement
 def test_default_query_filters_by_token_subject_newest_first(
     client, make_token, fake_movements
 ):
-    """Sense filtres: nomes els del sub, del mes nou al mes antic, 20 + 1 files."""
+    """Sense filtres: nomes els del sub, les pendents primer i despres del mes
+    nou al mes antic, 20 + 1 files.
+
+    Una sola consulta a la vista, que ja porta l'ordre i el ticker de cada fila.
+    """
     fake = fake_movements()
 
     get(client, make_token)
 
     assert fake.calls == [
-        ("table", "cash_movements"),
-        ("select", "*"),
+        ("table", "account_history"),
+        (
+            "select",
+            "id, created_at, type, amount, balance_after, iban_masked, order_id, asset_id, status, units, ticker",
+        ),
         ("eq", "user_id", SUBJECT),
+        ("order", "is_pending", True),
         ("order", "created_at", True),
         ("order", "id", True),
         ("range", 0, 20),
@@ -166,6 +182,27 @@ def test_filters_reach_the_query(client, make_token, fake_movements):
     assert ("gte", "created_at", "2026-11-01T00:00:00+00:00") in fake.calls
     assert ("lte", "created_at", "2026-11-15T23:59:59.999999+00:00") in fake.calls
     assert ("eq", "type", "retirada") in fake.calls
+    assert ("range", 10, 15) in fake.calls
+
+
+def test_asset_and_status_filters_reach_the_query(client, make_token, fake_movements):
+    """Els filtres nous s'apliquen a la consulta abans de paginar."""
+    fake = fake_movements()
+
+    response = get(
+        client,
+        make_token,
+        asset_id=7,
+        status="pendent",
+        **{"from": "2026-11-01", "to": "2026-11-15", "type": "compra"},
+        limit=5,
+        offset=10,
+    )
+
+    assert response.status_code == 200
+    assert ("eq", "asset_id", 7) in fake.calls
+    assert ("in_", "type", ["compra", "venda"]) in fake.calls
+    assert ("eq", "status", "pendent") in fake.calls
     assert ("range", 10, 15) in fake.calls
 
 
@@ -203,16 +240,94 @@ def test_last_possible_date_is_accepted(client, make_token, fake_movements):
     ("movement_type", "concept"),
     [("compra", "Compra d'actius"), ("venda", "Venda d'actius")],
 )
-def test_buy_and_sell_have_their_concept(
+def test_buy_and_sell_without_order_have_generic_concept(
     client, make_token, fake_movements, movement_type, concept
 ):
-    """La compra (US6.1) i la venda (US6.2) no es mostren com a retirada."""
+    """Les compres i vendes d'abans de US6.5 no tenen ordre enllaçada."""
     fake_movements(rows=[{**WITHDRAWAL, "type": movement_type, "iban_masked": None}])
 
     body = get(client, make_token).json()
 
     assert body["movements"][0]["concept"] == concept
     assert body["movements"][0]["type"] == movement_type
+    assert body["movements"][0]["order_id"] is None
+
+
+ORDER_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+
+
+def order_movement(movement_type, units, ticker="AAPL", **extra):
+    return {
+        **WITHDRAWAL,
+        "type": movement_type,
+        "iban_masked": None,
+        "order_id": ORDER_ID,
+        "units": units,
+        "ticker": ticker,
+        **extra,
+    }
+
+
+@pytest.mark.parametrize(
+    ("movement_type", "units", "concept"),
+    [
+        ("compra", "3.00000000", "Compra de 3 AAPL"),
+        ("venda", 2, "Venda de 2 AAPL"),
+        ("compra", "2.50000000", "Compra de 2,5 AAPL"),
+        ("venda", "10.00000000", "Venda de 10 AAPL"),
+        # US14.1: fraccions sense zeros sobrants, també si arriben com a float
+        ("compra", "0.01250000", "Compra de 0,0125 AAPL"),
+        ("venda", 0.00000001, "Venda de 0,00000001 AAPL"),
+    ],
+)
+def test_buy_and_sell_with_order_show_units_and_ticker(
+    client, make_token, fake_movements, movement_type, units, concept
+):
+    """Amb ordre (US6.5), el concepte porta les unitats sense zeros i el ticker."""
+    fake_movements(rows=[order_movement(movement_type, units)])
+
+    movement = get(client, make_token).json()["movements"][0]
+
+    assert movement["concept"] == concept
+    assert movement["order_id"] == ORDER_ID
+
+
+@pytest.mark.parametrize(
+    ("movement_type", "status", "amount", "concept"),
+    [
+        ("compra", "pendent", -425.85, "Compra de 2 AAPL"),
+        ("venda", "pendent", 211.29, "Venda de 1 AAPL"),
+        ("compra", "rebutjada", -425.85, "Compra de 2 AAPL"),
+    ],
+)
+def test_orders_without_movement_have_status_and_no_balance(
+    client, make_token, fake_movements, movement_type, status, amount, concept
+):
+    """Les ordres pendents i rebutjades (US6.6) surten amb l'estat, el total
+    estimat com a import i sense saldo resultant."""
+    units = "2.00000000" if movement_type == "compra" else "1.00000000"
+    row = order_movement(
+        movement_type,
+        units,
+        id=ORDER_ID,
+        status=status,
+        amount=amount,
+        balance_after=None,
+    )
+    fake_movements(rows=[row])
+
+    movement = get(client, make_token).json()["movements"][0]
+
+    assert movement == {
+        "id": ORDER_ID,
+        "created_at": WITHDRAWAL["created_at"],
+        "concept": concept,
+        "amount": amount,
+        "type": movement_type,
+        "balance_after": None,
+        "order_id": ORDER_ID,
+        "status": status,
+    }
 
 
 def test_unknown_movement_type_has_generic_concept(client, make_token, fake_movements):
@@ -241,6 +356,8 @@ def test_buy_and_sell_filters_reach_the_query(
     "params",
     [
         {"type": "dividend"},
+        {"asset_id": 0},
+        {"status": "desconegut"},
         {"from": "15/11/2026"},
         {"limit": 0},
         {"limit": 101},
@@ -280,3 +397,14 @@ def test_postgrest_error_returns_500(client, make_token, fake_movements):
 
     assert response.status_code == 500
     assert response.json()["detail"] == "No s'ha pogut recuperar l'historial"
+
+
+def test_card_payment_has_its_concept_and_filter(client, make_token, fake_movements):
+    """US20.1: el pagament amb targeta surt a l'historial i s'hi pot filtrar."""
+    fake = fake_movements(rows=[{**WITHDRAWAL, "type": "targeta", "amount": -2.4}])
+
+    response = get(client, make_token, type="targeta")
+
+    assert response.status_code == 200
+    assert response.json()["movements"][0]["concept"] == "Pagament amb targeta"
+    assert ("eq", "type", "targeta") in fake.calls

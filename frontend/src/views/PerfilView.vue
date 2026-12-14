@@ -9,7 +9,7 @@ import { useVerificationStore } from '../stores/verification'
 import { STEP_STATUS } from '../utils/onboarding'
 import { formatCurrency } from '../utils/currency'
 import { INCOMPLETE_FEATURES_ENABLED } from '../config/features'
-import { UiAlert, UiBadge, UiButton, UiCard } from '../components/ui'
+import { UiAlert, UiBadge, UiButton, UiCard, UiPage } from '../components/ui'
 import TwoFactorCard from '../components/TwoFactorCard.vue'
 import PinCard from '../components/PinCard.vue'
 import PasswordCard from '../components/PasswordCard.vue'
@@ -25,10 +25,8 @@ const error = ref('')
 const profileStore = useProfileStore()
 onMounted(profileStore.load)
 const perfil = computed(() => profileStore.perfil)
-const fullName = computed(() => {
-  const name = [perfil.value.nom, perfil.value.cognoms].filter(Boolean).join(' ')
-  return name || 'Perfil'
-})
+// El títol és "Perfil", com a la barra (Technical Debt 4); el nom complet va a sota, si ja el tenim
+const fullName = computed(() => [perfil.value.nom, perfil.value.cognoms].filter(Boolean).join(' '))
 const address = computed(() => {
   const { carrer, codi_postal, poblacio } = perfil.value
   return [carrer, [codi_postal, poblacio].filter(Boolean).join(' ')].filter(Boolean).join(', ')
@@ -111,28 +109,33 @@ async function handleLogout() {
 </script>
 
 <template>
-  <section class="page">
-    <header class="page__head">
+  <UiPage>
+    <template #title>
       <div class="page__head-main">
-        <span class="eyebrow">Compte</span>
         <h1 class="page__title">
-          {{ fullName }}
+          Perfil
         </h1>
-      </div>
-      <div class="page__status">
-        <UiBadge :variant="verificat ? 'success' : 'neutral'">
-          {{ verificat ? 'Verificat' : 'No verificat' }}
-        </UiBadge>
-        <UiButton
-          v-if="!verificat"
-          variant="primary"
-          size="sm"
-          @click="router.push({ name: 'onboarding' })"
+        <p
+          v-if="fullName"
+          class="page__name"
         >
-          Verifica't
-        </UiButton>
+          {{ fullName }}
+        </p>
       </div>
-    </header>
+    </template>
+    <template #actions>
+      <UiBadge :variant="verificat ? 'success' : 'neutral'">
+        {{ verificat ? 'Verificat' : 'No verificat' }}
+      </UiBadge>
+      <UiButton
+        v-if="!verificat"
+        variant="primary"
+        size="sm"
+        @click="router.push({ name: 'onboarding' })"
+      >
+        Verifica't
+      </UiButton>
+    </template>
 
     <div class="page__tiles">
       <RouterLink
@@ -276,35 +279,19 @@ async function handleLogout() {
         {{ error }}
       </UiAlert>
     </UiCard>
-  </section>
+  </UiPage>
 </template>
 
 <style scoped>
-.page {
-  display: grid;
-  gap: var(--tub-space-5);
-  width: min(100%, 960px);
-  margin-inline: auto;
-  padding: var(--tub-space-6) var(--tub-space-5);
-}
-.page__head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--tub-space-4);
-}
 .page__head-main {
   display: grid;
   gap: var(--tub-space-1);
 }
-.page__status {
-  display: flex;
-  align-items: center;
-  gap: var(--tub-space-3);
-}
 .page__title {
-  font-size: var(--tub-text-xl);
+  margin: 0;
+}
+.page__name {
+  color: var(--tub-text-muted);
 }
 
 .page__tiles {
@@ -383,9 +370,6 @@ async function handleLogout() {
 }
 
 @media (max-width: 900px) {
-  .page {
-    padding: var(--tub-space-5) var(--tub-space-4);
-  }
   .page__settings,
   .page__session {
     flex-direction: column;

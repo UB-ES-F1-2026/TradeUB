@@ -61,6 +61,8 @@
   --tub-danger-text: #b91c1c;
   --tub-danger-bg: #fef2f2;
   --tub-danger-border: #fecaca;
+  /* Baixades sobre fons de marca, parella de --tub-green-light */
+  --tub-danger-light: #f87171;
   --tub-ring-danger: rgba(220, 38, 38, 0.16);
   --tub-success-text: #047857;
   --tub-success-bg: #ecfdf5;
@@ -71,6 +73,11 @@
   --tub-warning-text: #b45309;
   --tub-warning-bg: #fffbeb;
   --tub-warning-border: #fde68a;
+
+  /* Categories dels gràfics (US8.7): Accions, ETF i Cripto. Validats per a daltonisme; el verd queda per als guanys */
+  --tub-chart-1: #3b6fb6;
+  --tub-chart-2: #c2410c;
+  --tub-chart-3: #7c3aed;
 
   /* Tipografia */
   --tub-font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;

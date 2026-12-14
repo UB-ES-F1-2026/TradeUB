@@ -156,3 +156,97 @@ describe('movements store', () => {
     expect(store.filters.type).toBe('tots')
   })
 })
+
+// US7.2: filtres per actiu i per estat, i "Netejar filtres"
+describe('movements store: filtres actiu i estat (US7.2)', () => {
+  let store
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+    useAuthStore().user = { id: 'u1' }
+    store = useMovementsStore()
+  })
+
+  it('envia l\'actiu com a asset_id i l\'estat, combinats amb els altres filtres', async () => {
+    apiGet.mockResolvedValue({ movements: [], has_more: false })
+    Object.assign(store.filters, { from: '2026-11-01', type: 'compra', asset: '7', status: 'pendent' })
+
+    await store.applyFilters()
+
+    expect(lastQuery()).toEqual({
+      limit: '20', offset: '0', from: '2026-11-01', type: 'compra', asset_id: '7', status: 'pendent',
+    })
+  })
+
+  it('amb "Tots" no envia ni l\'actiu ni l\'estat', async () => {
+    apiGet.mockResolvedValue({ movements: [], has_more: false })
+
+    await store.fetchMovements()
+
+    expect(lastQuery()).not.toHaveProperty('asset_id')
+    expect(lastQuery()).not.toHaveProperty('status')
+  })
+
+  it('"Netejar filtres" torna els cinc filtres al valor per defecte', () => {
+    Object.assign(store.filters, { from: '2026-11-01', to: '2026-11-30', type: 'venda', asset: '7', status: 'executada' })
+
+    store.clearFilters()
+
+    expect({ ...store.filters }).toEqual({ from: '', to: '', type: 'tots', asset: 'tots', status: 'tots' })
+  })
+
+  it('llegeix els actius del filtre de GET /orders/assets', async () => {
+    const assets = [{ asset_id: 7, ticker: 'AAPL', name: 'Apple' }]
+    apiGet.mockResolvedValue(assets)
+
+    await store.fetchAssets()
+
+    expect(apiGet).toHaveBeenCalledWith('/orders/assets')
+    expect(store.assets).toEqual(assets)
+  })
+
+  it('si els actius no es poden llegir, el filtre queda sense actius i no hi ha error', async () => {
+    apiGet.mockRejectedValue(new ApiError(500, "No s'han pogut recuperar els actius de les ordres"))
+
+    await store.fetchAssets()
+
+    expect(store.assets).toEqual([])
+    expect(store.error).toBe('')
+  })
+
+  it("en canviar d'usuari esborra els actius i els filtres nous", async () => {
+    apiGet.mockResolvedValue([{ asset_id: 7, ticker: 'AAPL', name: 'Apple' }])
+    await store.fetchAssets()
+    Object.assign(store.filters, { asset: '7', status: 'pendent' })
+
+    useAuthStore().user = { id: 'u2' }
+    await nextTick()
+
+    expect(store.assets).toEqual([])
+    expect(store.filters.asset).toBe('tots')
+    expect(store.filters.status).toBe('tots')
+  })
+})
+
+// US6.7: en cancel·lar una ordre, la seva fila canvia d'estat sense tornar a carregar la pàgina
+describe("movements store: estat d'una ordre (US6.7)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    setActivePinia(createPinia())
+  })
+
+  it("canvia l'estat només de les files de l'ordre, sense cridar el backend", () => {
+    const store = useMovementsStore()
+    const pending = { ...movement, type: 'compra', order_id: 'ordre-1', status: 'pendent' }
+    const other = { ...movement, type: 'compra', order_id: 'ordre-2', status: 'pendent' }
+    store.movements = [pending, other, movement]
+    store.page = 2
+
+    store.setOrderStatus('ordre-1', 'cancellada')
+
+    expect(store.movements.map((m) => m.status)).toEqual(['cancellada', 'pendent', undefined])
+    expect(store.page).toBe(2)
+    expect(apiGet).not.toHaveBeenCalled()
+  })
+})

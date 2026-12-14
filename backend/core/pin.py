@@ -63,7 +63,14 @@ def hash_pin(pin: str) -> str:
     salt = os.urandom(_SALT_BYTES)
     key = _scrypt(pin, salt, _SCRYPT_N, _SCRYPT_R, _SCRYPT_P)
     return "$".join(
-        [_ALGORITHM, str(_SCRYPT_N), str(_SCRYPT_R), str(_SCRYPT_P), _b64(salt), _b64(key)]
+        [
+            _ALGORITHM,
+            str(_SCRYPT_N),
+            str(_SCRYPT_R),
+            str(_SCRYPT_P),
+            _b64(salt),
+            _b64(key),
+        ]
     )
 
 

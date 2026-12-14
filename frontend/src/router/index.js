@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useOnboardingStore } from '../stores/onboarding'
-import { INCOMPLETE_FEATURES_ENABLED } from '../config/features'
 import RegisterView from '../views/RegisterView.vue'
 
 // meta.requiresAuth: ruta privada, cal sessió
@@ -14,16 +13,27 @@ const routes = [
         redirect: '/actius'
     },
     {
+        // La fitxa (US10.1) penja d'Actius perquè la barra marqui "Actius" també a dins
         path: '/actius',
-        name: 'actius',
-        component: () => import('../views/ActiusView.vue'),
-        meta: { requiresAuth: true }
+        meta: { requiresAuth: true },
+        children: [
+            {
+                path: '',
+                name: 'actius',
+                component: () => import('../views/ActiusView.vue')
+            },
+            {
+                path: ':ticker',
+                name: 'actiu',
+                component: () => import('../views/AssetDetailView.vue')
+            }
+        ]
     },
     {
         path: '/cartera',
         name: 'cartera',
         component: () => import('../views/CarteraView.vue'),
-        meta: { requiresAuth: true, enabled: INCOMPLETE_FEATURES_ENABLED }
+        meta: { requiresAuth: true }
     },
     {
         path: '/historial',
@@ -35,7 +45,7 @@ const routes = [
         path: '/bustia',
         name: 'bustia',
         component: () => import('../views/BustiaView.vue'),
-        meta: { requiresAuth: true, enabled: INCOMPLETE_FEATURES_ENABLED }
+        meta: { requiresAuth: true }
     },
     {
         path: '/compte-efectiu',
@@ -106,6 +116,14 @@ const routes = [
         name: 'mfa',
         component: () => import('../views/MfaVerifyView.vue'),
         meta: { hideNav: true }
+    },
+    {
+        // Qualsevol ruta que no existeix (Technical Debt 4). Ha d'anar l'última i no demana sessió, perquè s'hi ha de
+        // poder arribar també sense. Les vistes ocultes (meta.enabled === false) són rutes que existeixen: el guard les
+        // envia a Actius abans d'arribar aquí
+        path: '/:pathMatch(.*)*',
+        name: 'not-found',
+        component: () => import('../views/NotFoundView.vue'),
     },
 ]
 
