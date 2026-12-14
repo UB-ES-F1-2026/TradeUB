@@ -32,8 +32,8 @@ const regles = {
 }
 
 const senseComentaris = (codi) => codi
-  .replace(/<!--[\s\S]*?-->/g, '')
-  .replace(/\/\*[\s\S]*?\*\//g, '')
+  .replace(/<!--[\s\S]*?-->/g, ' ')
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 const exempt = (fitxer, regla) => excepcions.some(([f, r]) => f === fitxer && r === regla)
 
