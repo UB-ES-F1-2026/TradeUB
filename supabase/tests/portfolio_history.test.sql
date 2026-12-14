@@ -84,6 +84,11 @@ declare
     v_day_start timestamptz;
     v_year_start timestamptz;
 begin
+    perform pg_temp.ok(
+        public.portfolio_history_asset_price(v_asset, now() + interval '1 minute') is null,
+        'preu futur: la funció auxiliar no revela cotitzacions futures'
+    );
+
     select * into v_first
     from public.portfolio_history('1S')
     where at = v_buy_at;

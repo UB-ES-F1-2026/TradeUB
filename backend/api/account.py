@@ -31,6 +31,7 @@ router = APIRouter()
 
 REALIZED_PNL_ERROR = "No s'ha pogut recuperar el guany o la pèrdua realitzat"
 PORTFOLIO_HISTORY_ERROR = "No s'ha pogut recuperar l'historial de la cartera"
+PORTFOLIO_HISTORY_PAGE_SIZE = 1000
 
 
 @router.get("/realized-pnl")
@@ -69,15 +70,28 @@ def get_portfolio_history(
 ):
     """Retorna el valor de mercat històric de les posicions (US8.6)."""
     response.headers["Cache-Control"] = "no-store"
+    points = []
+    offset = 0
     try:
-        result = db.rpc("portfolio_history", {"p_range": range}).execute()
+        while True:
+            result = (
+                db.rpc("portfolio_history", {"p_range": range})
+                .order("at")
+                .range(offset, offset + PORTFOLIO_HISTORY_PAGE_SIZE - 1)
+                .execute()
+            )
+            page = result.data or []
+            points.extend(page)
+            if len(page) < PORTFOLIO_HISTORY_PAGE_SIZE:
+                break
+            offset += len(page)
     except PostgrestAPIError as e:
         raise HTTPException(status_code=500, detail=PORTFOLIO_HISTORY_ERROR) from e
 
     return {
         "points": [
             {"at": point["at"], "value": f"{Decimal(str(point['value'])):.2f}"}
-            for point in (result.data or [])
+            for point in points
         ]
     }
 

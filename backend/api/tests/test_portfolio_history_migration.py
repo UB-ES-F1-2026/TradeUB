@@ -9,10 +9,13 @@ MIGRATION = (
     / "migrations"
     / "20261213130000_portfolio_history.sql"
 )
+FUTURE_PRICE_MIGRATION = MIGRATION.with_name(
+    "20261214120000_portfolio_history_future_price_guard.sql"
+)
 
 
-def load_sql() -> str:
-    text = MIGRATION.read_text(encoding="utf-8").lower()
+def load_sql(migration: Path = MIGRATION) -> str:
+    text = migration.read_text(encoding="utf-8").lower()
     text = re.sub(r"--[^\n]*", "", text)
     return re.sub(r"\s+", " ", text)
 
@@ -52,3 +55,12 @@ def test_migration_only_changes_function_permissions_and_definitions():
         "grant execute on function public.crypto_seconds(timestamptz) to authenticated"
         not in sql
     )
+
+
+def test_portfolio_history_price_helper_rejects_future_timestamps():
+    sql = load_sql(FUTURE_PRICE_MIGRATION)
+
+    assert "create or replace function public.portfolio_history_asset_price(" in sql
+    assert "security definer" in sql
+    assert "p_at is null or p_at > now()" in sql
+    assert "return null" in sql

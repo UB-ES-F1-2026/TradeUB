@@ -1,5 +1,6 @@
 """Tests de GET /api/v1/account/portfolio-history (US8.6)."""
 
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
@@ -21,15 +22,31 @@ class FakePortfolioClient:
         self.points = points or []
         self.error = error
         self.rpc_call = None
+        self.range_calls = []
+        self.order_calls = []
+        self.current_range = None
 
     def rpc(self, name, params):
         self.rpc_call = (name, params)
+        self.current_range = None
+        return self
+
+    def order(self, column, desc=False):
+        self.order_calls.append((column, desc))
+        return self
+
+    def range(self, start, end):
+        self.current_range = (start, end)
+        self.range_calls.append(self.current_range)
         return self
 
     def execute(self):
         if self.error is not None:
             raise self.error
-        return SimpleNamespace(data=self.points)
+        if self.current_range is None:
+            return SimpleNamespace(data=self.points)
+        start, end = self.current_range
+        return SimpleNamespace(data=self.points[start : end + 1])
 
 
 @pytest.fixture
@@ -69,7 +86,29 @@ def test_default_range_formats_values_as_two_decimal_strings(client, make_token)
         ]
     }
     assert fake.rpc_call == ("portfolio_history", {"p_range": "1D"})
+    assert fake.order_calls == [("at", False)]
+    assert fake.range_calls == [(0, 999)]
     assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.usefixtures("verified")
+def test_day_range_fetches_all_points_across_postgrest_page_limit(client, make_token):
+    start = datetime(2026, 12, 12, 10, tzinfo=UTC)
+    points = [
+        {"at": (start + timedelta(minutes=index)).isoformat(), "value": index}
+        for index in range(1441)
+    ]
+    fake = FakePortfolioClient(points)
+    install(fake)
+
+    response = client.get(ENDPOINT, headers={"Authorization": f"Bearer {make_token()}"})
+
+    assert response.status_code == 200
+    body = response.json()["points"]
+    assert len(body) == 1441
+    assert body[-1]["value"] == "1440.00"
+    assert fake.order_calls == [("at", False), ("at", False)]
+    assert fake.range_calls == [(0, 999), (1000, 1999)]
 
 
 @pytest.mark.usefixtures("verified")
