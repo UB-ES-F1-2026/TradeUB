@@ -73,7 +73,9 @@ test.describe('rendiment', () => {
       await testInfo.attach('temps', { body: JSON.stringify({ load, api }, null, 2), contentType: 'application/json' })
       expect(load, `càrrega de ${path}`).toBeLessThan(LOAD_LIMIT_MS)
       expect(api.length, `crides a l'API de ${path}`).toBeGreaterThan(0)
-      for (const call of api) expect(call.ms, `resposta de ${call.url}`).toBeLessThan(API_LIMIT_MS)
+      // Totes les crides lentes alhora: si s'aturés a la primera, en podria amagar una de més lenta
+      const slow = api.filter((call) => call.ms >= API_LIMIT_MS)
+      expect(slow, `crides a l'API de ${path} de ${API_LIMIT_MS} ms o més`).toEqual([])
     })
   }
 })
